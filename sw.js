@@ -1,4 +1,4 @@
-const CACHE = 'heart-stage-v1';
+const CACHE = 'sukusu-v2';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './js/engine.js', './js/llll-adapter.js', './js/ui.js',
