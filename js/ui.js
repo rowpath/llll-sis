@@ -468,10 +468,10 @@ function renderHand(force) {
   if (drag || (!force && sig === handSig)) return; handSig = sig;
   const h = $('hand'); h.innerHTML = '';
   const n = g.hand.length, W = h.clientWidth || 360, pad = 14;
-  // 常に「8枚時」のカード幅を基準にし、現在のサイズから約10%小さくする。
+  // 常に「8枚時」のカード幅を基準にし、現在のサイズから約10%小さくした上で、手札全体を3%拡大する。
   const overlap = 0.3175;
   const referenceCardCount = 8;
-  const cw = Math.min(97.2, (W - pad * 2) / (1 + (referenceCardCount - 1) * (1 - overlap)));
+  const cw = Math.min(100.116, (W - pad * 2) / (1 + (referenceCardCount - 1) * (1 - overlap)));
   const step = cw * (1 - overlap);
   const x0 = (W - (cw + step * (n - 1))) / 2;
   g.hand.forEach((c, i) => {
