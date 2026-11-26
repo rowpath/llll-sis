@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1030">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HEART STAGE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<title>HEART STAGE</title>
+<style>
+  :root { --bg:#1b1030; --panel:#2a1a48; --panel2:#36225c; --text:#f5effc; --muted:#b9a8d6;
+    --pink:#ff5fc8; --blue:#4aa3ff; --yellow:#ffd23f; --green:#49e2a4; --red:#ff4053; --orange:#ff8c2a; --cyan:#5ee6ff; }
+  * { box-sizing:border-box; }
+  /* ピンチ・ダブルタップでの拡大を禁止（スクロールは可）、引っ張って更新も禁止 */
+  html, body { touch-action:pan-x pan-y; overscroll-behavior:none; -webkit-text-size-adjust:100%; }
+  body { margin:0; font-family:"Segoe UI","Hiragino Sans","Meiryo",sans-serif; background:radial-gradient(circle at top,#3a1f63,var(--bg)); background-color:var(--bg); color:var(--text); min-height:100vh;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); -webkit-tap-highlight-color:transparent; }
+  button, select, input { font-family:inherit; }
+  button { cursor:pointer; border:none; border-radius:8px; padding:7px 12px; font-weight:bold; color:var(--text); background:var(--panel2); }
+  button:hover { filter:brightness(1.2); } button:disabled { opacity:.45; cursor:default; filter:none; }
+  button.primary { background:linear-gradient(135deg,#ff5fc8,#a15cff); }
+  button.on { background:var(--green); color:#102018; }
+  select, input[type=search] { background:var(--panel2); color:var(--text); border:1px solid #5a3d8a; border-radius:8px; padding:6px 8px; }
+  .screen { display:none; max-width:1100px; margin:0 auto; padding:14px; } .screen.active { display:block; }
+  h1 { margin:6px 0; font-size:26px; letter-spacing:2px; } h2 { margin:14px 0 6px; font-size:16px; color:var(--muted); }
+  .muted { color:var(--muted); font-size:12px; }
+  .bar { height:9px; background:#00000055; border-radius:5px; overflow:hidden; position:relative; } .bar>div { height:100%; }
+  .bar .shield { position:absolute; top:0; height:100%; background:#5ee6ff99; }
+  .info { background:var(--panel); border-radius:10px; padding:8px 10px; font-size:12px; line-height:1.6; }
+  .mood-h { color:var(--yellow); } .mood-m { color:var(--blue); } .mood-n { color:#ddd; }
+  .neg { color:#ff8a95; } .warn { color:#ff8a95; } .est { color:var(--orange); } .ok { color:var(--green); }
+  .orig { color:#d8cdea; } .parsed { color:var(--cyan); }
+  .notice { background:#5a1d2e; border:1px solid var(--red); border-radius:10px; padding:10px; margin:10px 0; }
+  code { background:#0005; padding:1px 5px; border-radius:4px; }
+
+  /* デッキ編成 */
+  .songbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .songbar select { min-width:320px; }
+  .songinfo { display:grid; grid-template-columns:110px 1fr; gap:10px; margin-top:8px; }
+  .songinfo img { width:110px; height:110px; object-fit:cover; border-radius:8px; background:#0003; }
+  .deckbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--panel); padding:10px; border-radius:10px; }
+  .members { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:10px; }
+  .mrow { background:var(--panel); border-radius:10px; padding:8px; }
+  .mrow .mname { font-weight:bold; margin-bottom:6px; }
+  .mrow .mname small { color:var(--yellow); font-weight:normal; margin-left:6px; }
+  .slots { display:flex; gap:6px; }
+  .slot { flex:1; min-height:96px; background:var(--panel2); border-radius:8px; padding:6px; font-size:11px; position:relative; cursor:pointer; border:2px solid transparent; display:flex; gap:6px; }
+  .slot img { width:44px; height:58px; object-fit:cover; border-radius:5px; flex:none; background:#0003; }
+  .slot.empty { align-items:center; justify-content:center; color:var(--muted); }
+  .slot.ace { border-color:var(--yellow); }
+  .slot .tag { position:absolute; top:4px; right:5px; font-size:10px; padding:0 5px; border-radius:4px; background:#5a3d8a; }
+  .slot .nm { font-weight:bold; font-size:12px; padding-right:34px; }
+  .picker { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:10; }
+  .picker.show { display:flex; }
+  .picker .box { background:var(--panel); border-radius:12px; padding:14px; width:min(1100px,96vw); height:88vh; display:flex; flex-direction:column; gap:10px; }
+  .pickHead { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12px; }
+  .pickHead input[type=search] { flex:1; min-width:160px; }
+  .pickBody { flex:1; min-height:0; display:grid; grid-template-columns:1fr 340px; gap:10px; }
+  .pickGrid { overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(88px,1fr)); gap:6px; align-content:start; padding:2px; }
+  .pg { position:relative; cursor:pointer; border-radius:8px; border:2px solid transparent; background:var(--panel2); font-size:10px; }
+  .pg img { width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; display:block; border-radius:6px 6px 0 0; background:#0003; }
+  .pg .cap { padding:2px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pg .rar { position:absolute; top:2px; left:2px; background:#000b; padding:0 4px; border-radius:4px; }
+  .pg .mk { position:absolute; top:2px; right:2px; background:#000b; padding:0 3px; border-radius:4px; }
+  .pg .mk:empty { display:none; }
+  .pg:hover { border-color:#ff5fc888; }
+  .pg.cur { border-color:var(--yellow); }
+  .pg.sel { border-color:var(--pink); box-shadow:0 0 10px #ff5fc888; }
+  .pickDetail { overflow:auto; background:var(--panel2); border-radius:8px; padding:10px; font-size:12px; line-height:1.5; }
+  .pickDetail .pdTop { display:flex; gap:10px; margin-bottom:8px; }
+  .pickDetail .pdTop img { width:110px; aspect-ratio:3/4; object-fit:cover; object-position:top; border-radius:6px; flex:none; background:#0003; }
+  .pickDetail .pdTop button { margin-top:6px; }
+
+  /* ライブ（本家風の縦画面。PCでは中央に縦長で表示） */
+  #liveScreen.active { display:flex; }
+  #liveScreen { max-width:540px; height:calc(100dvh - env(safe-area-inset-top)); padding:6px 8px env(safe-area-inset-bottom); flex-direction:column; gap:5px; overflow:hidden; user-select:none; -webkit-user-select:none; }
+  .lvTop { display:grid; grid-template-columns:52px 1fr 44px; gap:6px; align-items:center; }
+  .skipBtn { background:linear-gradient(135deg,#ffd23f,#ff8c2a); color:#3a2200; padding:6px 0; font-size:12px; border-radius:10px; }
+  .menuBtn { width:44px; height:44px; border-radius:50%; font-size:22px; padding:0; background:#3a2a10; color:#ffd23f; border:3px solid #c9a24a; }
+  .starBar { position:relative; height:12px; background:#0007; border-radius:6px; margin:4px 10px 2px; }
+  .starBar>div { height:100%; border-radius:6px; background:linear-gradient(90deg,#5ee6ff,#4aa3ff); }
+  .starBar i { position:absolute; top:-6px; transform:translateX(-50%); font-style:normal; font-size:16px; color:#6b5a3a; text-shadow:0 0 3px #000; }
+  .starBar i.got { color:var(--yellow); }
+  .loveBox { text-align:center; background:#120a1e; border:2px solid #8a5a2a; border-radius:10px; padding:2px 8px; font:bold 21px/1.2 "Consolas","Segoe UI",monospace; letter-spacing:1px; }
+  .loveBox .z { color:#5b4b6b; } .loveBox small { font-size:11px; color:#ff8a95; margin-left:4px; }
+  .stageBox { position:relative; flex:1; min-height:150px; }
+  canvas#stage { position:absolute; inset:0; width:100%; height:100%; background:radial-gradient(circle,#4a2a7a,#1e1236); border-radius:12px; display:block; cursor:pointer; touch-action:manipulation; }
+  .lvSection { position:absolute; top:6px; left:8px; font-size:11px; pointer-events:none; text-shadow:0 0 3px #000; }
+  .imitZone { position:absolute; left:6px; bottom:6px; display:flex; gap:4px; pointer-events:none; }
+  .imit { width:46px; text-align:center; font-size:9px; background:#000a; border-radius:6px; padding:2px; border:1px solid var(--cyan); }
+  .imit img { width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; border-radius:4px; display:block; }
+  .exZone { position:absolute; top:6px; right:6px; display:flex; flex-direction:column; gap:4px; }
+  .exBtn { width:46px; padding:0; border-radius:6px; overflow:hidden; border:2px solid var(--yellow); background:#000a; position:relative; box-shadow:0 0 8px #ffd23f88; }
+  .exBtn img { width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; display:block; }
+  .exBtn span { position:absolute; left:0; right:0; bottom:0; font-size:9px; background:#000b; color:var(--yellow); }
+  .exBtn:disabled { box-shadow:none; } .exBtn:disabled img { filter:grayscale(.8) brightness(.6); }
+  .exBtn.used { border-color:#666; }
+  .usingCard { position:absolute; left:50%; top:50%; width:34%; max-width:150px; transform:translate(-50%,-50%) scale(.6); opacity:0; pointer-events:none; text-align:center; font-size:11px; font-weight:bold; text-shadow:0 0 4px #000; }
+  .usingCard img { width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; border-radius:8px; border:3px solid #fff; box-shadow:0 0 22px #ff5fc8; display:block; }
+  .usingCard.show { animation:using .9s ease-out; }
+  @keyframes using { 0% { opacity:0; transform:translate(-50%,-50%) scale(.6); } 20% { opacity:1; transform:translate(-50%,-50%) scale(1.05); } 70% { opacity:1; transform:translate(-50%,-50%) scale(1); } 100% { opacity:0; transform:translate(-50%,-80%) scale(.95); } }
+  .waitBand { position:absolute; left:0; right:0; bottom:42%; text-align:center; background:#000a; color:var(--cyan); font-weight:bold; letter-spacing:4px; padding:4px; display:none; pointer-events:none; }
+  .waitBand small { display:block; letter-spacing:0; color:#fff; font-weight:normal; font-size:11px; }
+  .waitBand.show { display:block; }
+  /* カウントダウンオーバーレイ */
+  .countdown { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.7); z-index:60; pointer-events:none; }
+  .countdown .num { font:bold 120px/1 "Segoe UI",sans-serif; color:#fff; text-shadow:0 0 40px var(--pink),0 0 80px var(--pink); animation:cdPop .7s ease-out; }
+  .countdown .start { font:bold 64px/1 "Segoe UI",sans-serif; color:var(--yellow); text-shadow:0 0 30px var(--yellow),0 0 60px #ff8c2a; letter-spacing:12px; animation:cdPop .5s ease-out; }
+  @keyframes cdPop { 0% { transform:scale(2.5); opacity:0; } 30% { opacity:1; } 100% { transform:scale(1); opacity:1; } }
+  .lvMid { display:grid; grid-template-columns:auto 1fr auto 64px; gap:6px; align-items:center; }
+  .autoPanel { background:#0006; border-radius:10px; padding:4px; display:grid; gap:3px; width:76px; }
+  .autoPanel .ttl { font-size:10px; text-align:center; color:var(--muted); }
+  .autoPanel button { padding:3px 0; font-size:10px; border-radius:6px; background:#3a2a55; }
+  .autoPanel button.on { background:var(--green); color:#102018; }
+  .heartBox { background:#120a1e; border-radius:10px; padding:4px 8px; font:bold 15px/1.4 "Consolas","Segoe UI",monospace; }
+  .heartBox .h { color:var(--pink); } .heartBox small { font-size:11px; color:var(--muted); }
+  .dial { --p:0; --c:var(--yellow); width:62px; height:62px; border-radius:50%; background:conic-gradient(var(--c) calc(var(--p)*1%), #0008 0); display:grid; place-items:center; position:relative; }
+  .dial>div { width:48px; height:48px; border-radius:50%; background:#1a1028; display:grid; place-items:center; font-weight:bold; font-size:16px; line-height:1; text-align:center; }
+  .dial small { display:block; font-size:9px; color:var(--muted); font-weight:normal; }
+  .dial .lbl { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font-size:9px; font-weight:bold; background:#1a1028; padding:0 4px; border-radius:4px; white-space:nowrap; }
+  .dial.down { filter:grayscale(1); }
+  .saBtn { width:64px; height:84px; padding:0; border-radius:10px; overflow:hidden; position:relative; background:linear-gradient(135deg,#ffd23f,#ff8c2a); border:2px solid #ffd23f; }
+  .saBtn img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
+  .saBtn span { position:absolute; left:0; right:0; bottom:0; background:#000b; font-size:9px; padding:2px 0; color:#ffd23f; }
+  .saBtn:disabled img { filter:grayscale(.8) brightness(.6); }
+  .lvBottom { display:grid; grid-template-columns:62px 1fr 62px; gap:6px; align-items:center; }
+  canvas#analyzer { width:100%; height:74px; display:block; background:#120a1e; border-radius:8px; }
+  .pileRow { display:flex; align-items:center; gap:6px; }
+  .pileBtn { background:#5a4210; color:#ffe9a8; border-radius:14px; padding:3px 12px; font-size:13px; }
+  .log { flex:1; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; }
+  .selInfo { font-size:11px; min-height:16px; text-align:center; color:#ddd; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hand { position:relative; height:clamp(110px,22vh,160px); touch-action:none; overflow-x:clip; overflow-y:visible; isolation:isolate; margin-bottom:10px; }
+  .hcard { position:absolute; bottom:16px; width:var(--w); aspect-ratio:3/4.2; border-radius:8px; overflow:hidden; background:var(--panel); border:2px solid #c9a24a; cursor:pointer;
+    transform-origin:50% 100%; transition:transform .12s, filter .12s; box-shadow:0 2px 8px #000a; touch-action:none; }
+  .hcard img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; pointer-events:none; }
+  .hcard .cost { position:absolute; top:2px; left:4px; font:bold 20px/1 "Segoe UI",sans-serif; color:#fff; text-shadow:0 0 3px #000,0 0 3px #000; }
+  .hcard .cost.down { color:var(--green); } .hcard .cost.up { color:#ff8a95; }
+  .hcard .moodDot { position:absolute; top:24px; left:4px; width:12px; height:12px; border-radius:50%; border:1px solid #fff; }
+  .hcard .nm { position:absolute; left:0; right:0; bottom:16px; font-size:9px; background:#000a; padding:1px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hcard.cant { filter:grayscale(.85) brightness(.75); }
+  .hcard.sel { border-color:var(--pink); box-shadow:0 0 16px var(--pink); }
+  .hcard.glow { border-color:var(--yellow); }
+  .hcard.token { border-color:#c97a5a; }
+  .hcard.over { border-style:dashed; }
+  .hcard.drag { transition:none; }
+  .hcard.enter { animation:hcardEnter .28s cubic-bezier(.2,.85,.35,1) both; }
+  @keyframes hcardEnter {
+    0% { transform:var(--enter-transform) translateY(70px) scale(.72); opacity:0; }
+    70% { opacity:1; }
+    100% { transform:var(--enter-transform); opacity:1; }
+  }
+
+  /* 一時停止・カード確認 */
+  .modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:100; }
+  .modal.show { display:flex; }
+  .mbox { background:#f6f2fa; color:#2a2040; border-radius:16px; padding:14px; width:min(500px,94vw); max-height:92dvh; display:flex; flex-direction:column; gap:10px; box-shadow:0 0 0 4px #ddd inset; }
+  .mbox h3 { margin:0; text-align:center; color:#3a8ed0; font-size:20px; letter-spacing:2px; border-bottom:2px dashed #aaa; padding-bottom:8px; }
+  .mbox .mbtn { background:linear-gradient(#ffd75a,#f2b733); color:#fff; text-shadow:0 1px 2px #a06a00; border-bottom:4px solid #d96a1c; border-radius:10px; padding:10px; font-size:16px; }
+  .mbox .mbtn.red { background:linear-gradient(#ff7a6a,#e85a4a); border-bottom-color:#a83020; text-shadow:0 1px 2px #802010; }
+  .mbox .mbtn.blue { background:linear-gradient(#6ac8ff,#3aa0e8); border-bottom-color:#2070b0; text-shadow:0 1px 2px #104070; }
+  .mbox .row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .pmStat { display:grid; grid-template-columns:1fr auto auto auto; gap:8px; align-items:center; }
+  .pmStat .heartBox { color:#fff; }
+  .pmStat .dial>div { color:#fff; }
+  canvas#pmAnalyzer { width:100%; height:80px; background:#120a1e; border-radius:8px; display:block; }
+  .pmDetail { background:#2a1a48; color:var(--text); border-radius:8px; padding:8px; font-size:12px; line-height:1.6; max-height:30dvh; overflow:auto; display:none; }
+  .pmDetail.show { display:block; }
+  .chip { display:inline-block; background:#1b1030; border-radius:12px; padding:2px 9px; font-size:11px; margin:2px; }
+  .chip.stage { border:1px solid var(--cyan); } .chip.boost { border:1px solid var(--yellow); } .chip.amp { border:1px solid var(--pink); }
+  .pileBody { overflow:auto; display:flex; flex-direction:column; gap:6px; min-height:120px; }
+  .pileBody h4 { margin:6px 0 0; text-align:center; color:#3a8ed0; font-size:16px; border-bottom:2px dashed #aaa; padding-bottom:4px; }
+  .pileGrid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:4px 8px; }
+  .pileGrid .pcard { position:relative; aspect-ratio:3/4.2; border-radius:6px; overflow:hidden; border:2px solid #c9a24a; cursor:pointer; background:#2a1a48; }
+  .pileGrid .pcard img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
+  .pileGrid .pcard .cost { position:absolute; top:1px; left:4px; font:bold 17px/1 "Segoe UI",sans-serif; color:#fff; text-shadow:0 0 3px #000,0 0 3px #000; }
+  .pileGrid .pcard .nm { position:absolute; left:0; right:0; bottom:0; font-size:9px; color:#fff; background:#000a; padding:1px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pileGrid .empty { grid-column:1/-1; text-align:center; color:#888; font-size:12px; }
+  .cardInfo { background:#2a1a48; color:var(--text); border-radius:10px; padding:10px; font-size:12px; line-height:1.5; overflow:auto; max-height:46dvh; }
+  .cardInfo .pdTop { display:flex; gap:10px; margin-bottom:6px; }
+  .cardInfo .pdTop img { width:90px; aspect-ratio:3/4; object-fit:cover; object-position:top; border-radius:6px; flex:none; }
+
+  /* リザルト（プレイレポート） */
+  #resultScreen { max-width:540px; }
+  .report { background:#f6f2fa; color:#2a2040; border-radius:16px; padding:12px; box-shadow:0 0 0 4px #ddd inset; display:flex; flex-direction:column; gap:8px; }
+  .rpTitle { margin:0; text-align:center; color:#5aa8e0; font-size:24px; letter-spacing:3px; border-bottom:2px dashed #aaa; padding-bottom:6px; }
+  .rpHead { display:flex; justify-content:space-between; align-items:center; font-weight:bold; }
+  .rpStars { color:#f2b733; font-size:22px; letter-spacing:3px; }
+  .rpTotal { display:flex; align-items:baseline; gap:8px; font-weight:bold; }
+  .rpTotal .lbl { background:#f07a2a; color:#fff; padding:2px 30px 2px 10px; border-radius:0 12px 12px 0; font-size:13px; }
+  .rpTotal #resultLove { flex:1; text-align:right; font:bold 20px "Consolas","Segoe UI",monospace; }
+  .rpTotal small { font-size:12px; }
+  canvas#rpGraph { width:100%; height:130px; border-radius:6px; display:block; }
+  .rpLegend { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:10px; background:#2a1838; border-radius:6px; padding:3px 6px; }
+  .rpSub { font-size:12px; color:#666; border-left:4px solid #8a7a9a; padding-left:6px; }
+  .rpGrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .rpMem { background:var(--mc); border-radius:6px; padding:4px; color:#fff; min-width:0; }
+  .rpMem .nm { font-size:12px; font-weight:bold; text-shadow:0 1px 2px #0006; margin-bottom:3px; }
+  .rpMem .nm small { font-size:9px; margin-left:4px; background:#0004; padding:0 4px; border-radius:4px; }
+  .rpMem .cards { display:flex; gap:4px; align-items:flex-end; }
+  .rpCard { position:relative; flex:1; min-width:0; aspect-ratio:3/4.2; border-radius:4px; overflow:hidden; background:#0003; border:1px solid #fff8; }
+  .rpCard:first-child { flex:1.25; }
+  .rpCard img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
+  .rpCard .lb { position:absolute; left:0; bottom:0; font-size:8px; background:#0008; padding:0 3px; writing-mode:vertical-rl; letter-spacing:1px; }
+  .rpCard .cost { position:absolute; top:1px; left:3px; font:bold 12px sans-serif; text-shadow:0 0 3px #000; }
+  .rpCard .cnt { position:absolute; right:2px; bottom:2px; background:#ff5fa0; color:#fff; font-weight:bold; font-size:11px; padding:1px 5px; border-radius:10px; border:1px solid #fff; }
+  .rpCard.empty { background:repeating-linear-gradient(45deg,#0002 0 6px,#0001 6px 12px); }
+  .rpDetail { font-size:12px; } .rpDetail table { margin:6px auto; border-collapse:collapse; } .rpDetail td { padding:2px 10px; }
+  .report .row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .report .mbtn { background:linear-gradient(#ffd75a,#f2b733); color:#fff; text-shadow:0 1px 2px #a06a00; border-bottom:4px solid #d96a1c; border-radius:10px; padding:10px; font-size:16px; }
+  .report .mbtn.blue { background:linear-gradient(#6ac8ff,#3aa0e8); border-bottom-color:#2070b0; text-shadow:0 1px 2px #104070; }
+  .result table { margin:14px auto; border-collapse:collapse; } .result td { padding:3px 14px; text-align:left; }
+  @media (max-width:760px) {
+    .pickBody { grid-template-columns:1fr; grid-template-rows:1fr auto; }
+    .pickDetail { max-height:34vh; }
+    .pickDetail .pdTop img { width:72px; }
+    .picker .box { padding:8px; width:100vw; height:100dvh; border-radius:0; gap:6px; }
+    .pickGrid { grid-template-columns:repeat(auto-fill,minmax(72px,1fr)); }
+  }
+</style>
+</head>
+<body>
+
+<section id="deckScreen" class="screen active">
+  <h1>HEART STAGE</h1>
+  <div id="dataNotice"></div>
+  <h2>楽曲</h2>
+  <div class="info">
+    <div class="songbar"><select id="songSelect"></select><span class="muted" id="songTerm"></span></div>
+    <div class="songinfo"><img id="songJacket" alt=""><div id="songInfo"></div></div>
+  </div>
+  <h2>デッキ編成</h2>
+  <div class="deckbar">
+    <span id="deckInfo"></span>
+    <button id="btnDefault">おすすめ編成</button>
+    <button id="btnClear">全て外す</button>
+    <span style="flex:1"></span>
+    <button id="btnStart" class="primary">ライブ開始</button>
+  </div>
+  <div class="muted" style="margin:6px 0">枠をクリックでカード選択。各メンバーの1枚目がメイン（数値100%）、2枚目以降がサイド（10%）、フリー枠は数値0%でスキルのみ。★はエース（最初の手札に必ず入る）。空き枠1つにつきAP回復速度-10%。
+    <span class="warn">⚠</span>＝カードの文章に自動解釈できない部分あり（その部分は効果なし）、<span class="est">≈</span>＝数値が書かれておらず推定値で動作。</div>
+  <div class="members" id="members"></div>
+  <div class="muted" id="parseReport" style="margin-top:10px"></div>
+</section>
+
+<div class="picker" id="picker"><div class="box" id="pickerBox"></div></div>
+
+<section id="liveScreen" class="screen">
+  <div class="lvTop">
+    <button id="btnSkip" class="skipBtn" title="オートで最後まで進める">SKIP▶</button>
+    <div>
+      <div class="starBar" id="starBar"><div id="starFill"></div><i style="left:33.3%">★</i><i style="left:66.6%">★</i><i style="left:100%">★</i></div>
+      <div class="loveBox" id="love">0</div>
+    </div>
+    <button id="btnMenu" class="menuBtn" title="一時停止">≡</button>
+  </div>
+  <div class="stageBox">
+    <canvas id="stage"></canvas>
+    <div class="lvSection"><span id="sectionName"></span>　<b id="moodVal"></b></div>
+    <div class="imitZone" id="imitZone"></div>
+    <div class="exZone" id="exZone"></div>
+    <div class="usingCard" id="usingCard"></div>
+    <div class="waitBand" id="waitBand">WAITING...<small>カード・SAを使うか、タップで再開</small></div>
+    <div class="countdown" id="countdown" style="display:none"></div>
+  </div>
+  <div class="lvMid">
+    <div class="autoPanel">
+      <div class="ttl">AUTO</div>
+      <button id="btnAutoWait">WAIT</button>
+      <button id="btnAutoSkill">SKILL</button>
+      <button id="btnAutoCollect">HEART 50</button>
+    </div>
+    <div class="heartBox"><div><span class="h">♥</span> × <span id="heartNum">0</span> <small>/ <span id="heartCapTxt"></span></small></div><div><span class="h">♡</span> × <span id="attractTxt">0</span> <small>%</small></div></div>
+    <div class="dial" id="voltDial"><span class="lbl">VOLTAGE</span><div id="voltTxt">1</div></div>
+    <button class="saBtn" id="btnSA"></button>
+  </div>
+  <div class="lvBottom">
+    <div class="dial" id="mentalDial" style="--c:var(--blue)"><span class="lbl">MENTAL</span><div id="mentalTxt"></div></div>
+    <canvas id="analyzer"></canvas>
+    <div class="dial" id="apDial" style="--c:var(--pink)"><span class="lbl">AP</span><div id="apTxt"></div></div>
+  </div>
+  <div class="pileRow">
+    <button class="pileBtn" id="btnDeckAll" title="デッキ全体の枚数">デッキ <span id="deckCount"></span></button>
+    <span class="log" id="log"></span>
+    <button class="pileBtn" id="btnPiles" title="捨札／山札"><span id="discardCount"></span> ／ <span id="drawCount"></span></button>
+  </div>
+  <div class="selInfo" id="selInfo"></div>
+  <div class="hand" id="hand"></div>
+</section>
+
+<div class="modal" id="pauseMenu"><div class="mbox">
+  <h3>一時停止</h3>
+  <div class="pmStat">
+    <div class="heartBox" id="pmHearts"></div>
+    <div class="dial" id="pmMental" style="--c:var(--blue)"><span class="lbl">MENTAL</span><div></div></div>
+    <div class="dial" id="pmVolt"><span class="lbl">VOLTAGE</span><div></div></div>
+    <div class="dial" id="pmAp" style="--c:var(--pink)"><span class="lbl">AP</span><div></div></div>
+  </div>
+  <canvas id="pmAnalyzer"></canvas>
+  <div class="row2"><button class="mbtn" id="pmCards">カード確認</button><button class="mbtn" id="pmDetailBtn">詳細・ヒント</button></div>
+  <div class="pmDetail" id="pmDetail"></div>
+  <button class="mbtn" id="pmRetry">リトライ</button>
+  <button class="mbtn red" id="pmRetire">リタイア</button>
+  <button class="mbtn blue" id="pmResume">ライブに戻る</button>
+</div></div>
+
+<div class="modal" id="pileView"><div class="mbox">
+  <div class="pileBody" id="pileBody"></div>
+  <div class="cardInfo" id="pileCardInfo" style="display:none"></div>
+  <button class="mbtn" id="pileClose" style="align-self:center;min-width:50%">キャンセル</button>
+</div></div>
+
+<section id="resultScreen" class="screen">
+  <div class="report">
+    <h2 class="rpTitle">プレイレポート</h2>
+    <div class="rpHead"><span id="resultTitle"></span><span class="rpStars" id="resultStars"></span></div>
+    <div class="rpTotal"><span class="lbl">TOTAL</span><span id="resultLove"></span><small>LOVE</small></div>
+    <canvas id="rpGraph"></canvas>
+    <div class="rpLegend"><span style="color:#fff">— ムード</span><span style="color:#ff7a9a">— LOVE</span><span style="color:#ffd23f">｜ SP</span><span style="color:#ffb347">▏ スキル使用</span><span style="color:#ff3fd0">｜ セクション</span></div>
+    <div class="rpSub">スキル発動回数</div>
+    <div class="rpGrid" id="rpGrid"></div>
+    <div class="muted" id="rpTokens" style="text-align:center"></div>
+    <details class="rpDetail"><summary>詳細</summary><table id="resultTable"></table></details>
+    <div class="row2"><button class="mbtn" id="btnRetry">もう一度</button><button class="mbtn blue" id="btnBack">OK</button></div>
+  </div>
+</section>
+
+<script src="DataSource/cards.js" onerror="window.LLLL_LOAD_ERROR=true"></script>
+<script src="DataSource/songs.js" onerror="window.LLLL_LOAD_ERROR=true"></script>
+<script src="DataSource/overrides.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/llll-adapter.js"></script>
+<script src="js/ui.js"></script>
+<script>
+  // iOS Safari は user-scalable=no を無視するため、ジェスチャーを直接止める
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>

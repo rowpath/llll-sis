@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>自動解釈できない効果の一覧</title>
+<style>
+  body { font-family:"Segoe UI","Hiragino Sans","Meiryo",sans-serif; background:#1b1030; color:#f5effc; margin:0; padding:16px; font-size:13px; }
+  h1 { font-size:20px; } h2 { font-size:16px; margin-top:24px; color:#ffd23f; }
+  table { border-collapse:collapse; } td, th { border:1px solid #5a3d8a; padding:4px 8px; text-align:left; }
+  li { margin:2px 0; } .where { color:#5ee6ff; } .muted { color:#b9a8d6; }
+  button { background:#ff5fc8; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-weight:bold; cursor:pointer; }
+</style>
+</head>
+<body>
+<h1>自動解釈できない効果の一覧</h1>
+<p class="muted">js/llll-adapter.js の現在の解釈結果から生成します。ここに載っている文の効果はライブ中に発動しません（未対応）。条件句が読めない場合は、その条件に続く効果ごと発動しません。</p>
+<button id="dl">Markdown をダウンロード</button>
+<div id="out"></div>
+
+<script src="../DataSource/cards.js"></script>
+<script src="../DataSource/songs.js"></script>
+<script src="../DataSource/overrides.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/llll-adapter.js"></script>
+<script>
+// 先に当てはまった分類に入る
+const CATS = [
+  ['モード切替（イグニッションモード等）', /イグニッション|モード時|《.*モード》/, '手定義（エンジンにモード状態の追加が必要）'],
+  ['量の書かれていない効果値増加', /効果(?:値|量)(?:が|を)(?:大幅に)?増加|効果増加量を上昇|効果上昇量を上昇/, '増加量の情報が必要。手定義で倍率を決める'],
+  ['状態量に比例・段階的に変わる効果', /ほど|に応じて|ごとに|につき|最大\d+倍/, 'エンジン拡張（比例式）または手定義'],
+  ['上限値の変更・無限化', /上限値|無限/, 'メンタル上限変更・無限化はエンジン未対応'],
+  ['特殊なSA（チャレンジ・全員使用・デッキ切替等）', /チャレンジ|全員使用|消費APの記録|消費APの合計|切り替えられる|クールタイムが発生|強制発動|指定値に変動/, '個別実装が必要'],
+  ['手札の全てのスキルを使用', /手札の全てのスキルを使用|このスキル使用に必要なAP/, '個別実装が必要'],
+  ['効果発動・メンタル回復などで誘発する効果', /が発動した時|回復した時|効果が発動|1秒ごとにメンタル直接ダメージ/, 'エンジンに誘発点の追加が必要'],
+  ['ドロー条件・ドロー確率の特殊な指定', /ドローされ|ドローする確率|山札に戻り/, '一部は特性パーサーの拡張で対応可'],
+  ['回数・タイミング条件付きの特性', /回使用した|使用したとき|回まで|変わるたび|スキルを使用したとき/, '特性パーサーの拡張で対応可'],
+  ['カード生成（生成カードのデータ無し・名前不一致）', /山札に追加|山礼に追加/, 'accessories に無いカードは手定義'],
+  ['その他', /./, '個別に確認'],
+];
+const SHORT_OF = Object.fromEntries(Object.entries(LLLL.SHORT).map(([s, f]) => [f, s]));
+const built = LLLL.buildCards(window.LLLL_CARDS || [], window.LLLL_OVERRIDES || {});
+const by = CATS.map(() => []);
+let cardsWith = 0, tokensWith = 0;
+for (const d of Object.values(built.db)) {
+  const items = [['スキル', d.skill.unparsed], ['SA', d.sa?.unparsed || []], ['特性', d.traitUnparsed]].flatMap(([w, l]) => l.map(t => [w, t]));
+  if (!items.length) continue;
+  d.token ? tokensWith++ : cardsWith++;
+  const label = d.token ? `生成カード「${d.name}」（#${d.srcId} から生成）` : `#${d.srcId} [${d.rarity}] ${d.name}（${d.members.map(n => SHORT_OF[n] || n).join('＆')}）`;
+  for (const [w, t] of items) by[CATS.findIndex(c => c[1].test(t))].push({ label, w, t });
+}
+const r = built.report;
+let md = `# 自動解釈できない効果の一覧\n\n> tools/unparsed-report.html で生成。ここに載っている文の効果はライブ中に発動しない（未対応）。\n\n## 集計\n\n`
+  + `- カード ${r.cards}枚中、未対応ありは ${cardsWith}枚（すべて解釈 ${r.allOk}枚）\n- スキル全文解釈 ${r.skillOk}枚／SA ${r.saOk}枚／特性 ${r.traitOk}枚\n`
+  + `- 推定値（≈）で動くカード ${r.est}枚\n- 生成カード ${r.tokens}種のうち未対応あり ${tokensWith}種\n\n## 分類別\n\n| 分類 | 件数 | 対応方針 |\n| --- | --- | --- |\n`
+  + CATS.map((c, i) => `| ${c[0]} | ${by[i].length} | ${c[2]} |`).join('\n') + '\n';
+CATS.forEach((c, i) => { if (by[i].length) md += `\n### ${c[0]}（${by[i].length}件）\n\n対応方針：${c[2]}\n\n` + by[i].map(x => `- ${x.label}【${x.w}】${x.t}`).join('\n') + '\n'; });
+
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+document.getElementById('out').innerHTML = `<h2>集計</h2><p>カード ${r.cards}枚中、未対応あり <b>${cardsWith}枚</b>（すべて解釈 ${r.allOk}枚）／スキル ${r.skillOk}・SA ${r.saOk}・特性 ${r.traitOk}枚が全文解釈／推定値 ${r.est}枚／生成カードの未対応 ${tokensWith}種</p>
+  <table><tr><th>分類</th><th>件数</th><th>対応方針</th></tr>${CATS.map((c, i) => `<tr><td>${c[0]}</td><td>${by[i].length}</td><td>${c[2]}</td></tr>`).join('')}</table>`
+  + CATS.map((c, i) => by[i].length ? `<h2>${c[0]}（${by[i].length}件）</h2><ul>${by[i].map(x => `<li>${esc(x.label)} <span class="where">【${x.w}】</span>${esc(x.t)}</li>`).join('')}</ul>` : '').join('');
+document.getElementById('dl').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+  a.download = 'unparsed-effects.md'; a.click();
+};
+window.REPORT = { md, counts: CATS.map((c, i) => [c[0], by[i].length]), cardsWith, tokensWith, samples: by.map(l => l.slice(0, 4)) };
+</script>
+</body>
+</html>

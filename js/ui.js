@@ -1,0 +1,784 @@
+/* =====================================================================
+ *  UI層（index.html）
+ * ===================================================================== */
+const { Live, CONFIG, RANKS, TERMS } = ENGINE;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => n >= 1e15 ? n.toExponential(3) : Math.floor(n).toLocaleString();
+const MOOD_JP = { happy: 'ハッピー', mellow: 'メロウ', neutral: 'ニュートラル' };
+const MOOD_CLS = { happy: 'mood-h', mellow: 'mood-m', neutral: 'mood-n' };
+const STYLE_JP = { performer: 'パフォーマー', moodmaker: 'ムードメーカー', cheerleader: 'チアリーダー', trickster: 'トリックスター' };
+const ATTR_JP = { smile: 'スマイル', pure: 'ピュア', cool: 'クール' };
+const CAT_JP = { heart: 'ハート', volt: 'ボルテージ', attract: 'アトラクト', ap: 'AP', mental: 'メンタル回復', heatUp: 'ヒートアップ', ambience: 'ムード', protect: 'プロテクト', guard: 'ガード', wide: 'ハート上限', all: '全効果' };
+const SCOPE_JP = { stage: 'ステージ中', section: 'セクション中', nextCollect: '次の回収', hand: '手札にある間' };
+const MAIN_JP = { reshuffle: 'シャッフル', loveAttract: 'ラブアトラクト', voltGain: 'ボルテージゲイン', mentalRecover: 'メンタルリカバー', mentalProtect: 'メンタルプロテクト',
+  mentalGuard: 'メンタルガード', imitation: 'イミテーション', ambience: 'ムード変化', heartCapture: 'ハートキャプチャ', wideHeart: 'ワイドハート', heatUp: 'ヒートアップ', apGain: 'APゲイン' };
+const kindsJp = ks => ks.map(k => MAIN_JP[k] || k).join('・');
+const SHORT_OF = Object.fromEntries(Object.entries(LLLL.SHORT).map(([s, f]) => [f, s]));
+const shortName = n => SHORT_OF[n] || n;
+
+/* ---------------- データ ---------------- */
+const OV = window.LLLL_OVERRIDES || {};
+const HAS_DATA = Array.isArray(window.LLLL_CARDS) && Array.isArray(window.LLLL_SONGS);
+const BUILT = HAS_DATA ? LLLL.buildCards(window.LLLL_CARDS, OV) : { db: {}, list: [], report: null };
+const CARD_DB = BUILT.db;
+const CARD_LIST = BUILT.list;
+const SONGS = HAS_DATA ? LLLL.buildSongs(window.LLLL_SONGS, OV) : [];
+const DEFAULT_STARS = { T1: [3e10, 3e11, 2e12], T2: [3e10, 3e11, 2e12], T3: [1e11, 1e12, 1e13] }; // 仮：おすすめ編成のオート結果から設定
+const starsOf = s => s.stars || DEFAULT_STARS[s.term];
+
+/* ---------------- 効果の表示 ---------------- */
+function condText(c) {
+  if (!c) return '';
+  switch (c.k) {
+    case 'and': return c.list.map(condText).join('かつ');
+    case 'mood': return c.side === 'zero' ? 'ムード0' : `ムード${{ happy: 'ハッピー', mellow: 'メロウ', either: 'いずれか' }[c.side]}${c.lt != null ? c.lt + '未満' : c.min + '以上'}`;
+    case 'mental': return c.op === 'zero' ? 'メンタル0' : `メンタル${c.pct}%${c.op === '>=' ? '以上' : c.op === '<=' ? '以下' : '未満'}`;
+    case 'volt': return `ボルテージLv.${c.lv}${c.op === '>=' ? '以上' : '以下'}`;
+    case 'deck': return `デッキ${c.n}枚${c.op === '>=' ? '以上' : c.op === '<=' ? '以下' : c.op === '<' ? '未満' : ''}`;
+    case 'attract': return `アトラクト${c.pct}%以上`;
+    case 'fever': return 'フィーバー中';
+    case 'section': return `${c.n}セクション目`;
+    case 'sectionRange': return `${c.a}～${c.b}セクション目`;
+    case 'not': return `${condText(c.c)}以外`;
+    case 'sectionUpTo': return `${c.n}セクション目まで`;
+    case 'sectionFrom': return `${c.n}セクション目以降`;
+    case 'lastSection': return '最終セクション';
+    case 'uses': return `使用${c.n}回${c.op === '>=' ? '以上' : c.op === '<' ? '未満' : '以下'}`;
+    case 'true': return c.note || '常に';
+    default: return c.k;
+  }
+}
+const whoText = w => w ? w.map(x => x === 'dress' ? 'ドレス' : shortName(x)).join('・') + 'の' : '';
+const cnt = e => e.count === Infinity || e.count == null ? (SCOPE_JP[e.scope] || '') : `${e.count}回`;
+function effText(e) {
+  switch (e.t) {
+    case 'if': {
+      const t = `［${condText(e.cond)}］${e.then.map(effText).join('・')}`;
+      return e.else?.length ? `${t}／それ以外：${e.else.map(effText).join('・')}` : t;
+    }
+    case 'heartCapture': return `ハート×${e.beats}`;
+    case 'voltGain': return `ボルテージ+${e.pt}`;
+    case 'voltLoss': return `<span class="neg">${e.pt === Infinity ? 'ボルテージPt.を0に' : 'ボルテージ-' + e.pt}</span>`;
+    case 'loveAttract': return `${SCOPE_JP[e.scope] || ''}LOVE+${e.pct}%`;
+    case 'apGain': return `AP+${e.ap}`;
+    case 'apLoss': return `<span class="neg">AP-${e.ap}</span>`;
+    case 'apSet': return `AP=${e.ap}`;
+    case 'mentalRecover': return `メンタル${e.pct}%回復`;
+    case 'mentalDamage': return `<span class="neg">メンタル${e.of === 'current' ? '現在値' : ''}${e.pct}%減</span>`;
+    case 'handLimit': return `${SCOPE_JP[e.scope] || ''}手札${e.n > 0 ? '+' : ''}${e.n}`;
+    case 'wideHeart': return `${SCOPE_JP[e.scope] || ''}ハート上限+${e.n}`;
+    case 'heatUp': return `${SCOPE_JP[e.scope] || ''}AP回復${e.pct > 0 ? '+' : ''}${e.pct}%`;
+    case 'reshuffle': return '手札シャッフル';
+    case 'resetShuffle': return 'リセットシャッフル';
+    case 'vibes': return `${SCOPE_JP[e.scope] || ''}ビートハート+${e.n}`;
+    case 'ambience': return `${SCOPE_JP[e.scope] || ''}ムード${e.dir === 'auto' ? '±' : e.v > 0 ? 'ハッピー+' : 'メロウ+'}${Math.abs(e.v)}`;
+    case 'mentalProtect': return `プロテクト${e.pct}%`;
+    case 'mentalGuard': return `ガード${e.pct}%`;
+    case 'boost': return `${cnt(e)} ${whoText(e.who)}${CAT_JP[e.target]}+${e.pct}%`;
+    case 'amplify': return `${cnt(e)} ${whoText(e.who)}増幅+${e.pct}%`;
+    case 'draw': return `${e.n}枚ドロー`;
+    case 'voltCap': return `ボルテージLv.上限${e.n > 0 ? '+' : ''}${e.n}`;
+    case 'voltMax': return 'ボルテージLv.最大';
+    case 'dress': return `${esc(CARD_DB[e.card]?.name || e.card)}×${e.count}追加`;
+    case 'blessing': return `${{ hand: '手札', drawPile: '山札', deck: 'デッキ' }[e.target]}の${whoText(e.who)}消費AP-${e.n}`;
+    case 'selfCost': return `このスキル消費AP-${e.n}${e.until === 'section' ? '（セクション中）' : ''}`;
+    case 'imitation': return e.cond.type === 'sectionEnd'
+      ? `ステージにセット：次のセクションまで${CAT_JP[e.absorb]}を吸収し×${e.mult}で発動${e.then?.length ? '・' + e.then.map(effText).join('・') : ''}`
+      : `ステージにセット：${CAT_JP[e.absorb]}を${e.cond.amount}吸収で［${(e.then || []).map(effText).join('・')}］`;
+    case 'noDown': return `${SCOPE_JP[e.scope] || ''}メンタルダウンしない`;
+    case 'voltPerSec': return `毎秒ボルテージ+${e.pt}`;
+    case 'mentalPerSec': return `毎秒メンタル${e.pct}%回復`;
+    case 'apMax': return `AP上限${e.n > 0 ? '+' : ''}${e.n}`;
+    case 'saReset': return `${whoText(e.who)}SA・EXSA再使用可`;
+    case 'infinite': return `${SCOPE_JP[e.scope] || ''}${{ ap: 'AP', volt: 'ボルテージLv.', mental: 'メンタル' }[e.what]}無限`;
+    case 'mentalCap': return `メンタル上限${e.pct > 0 ? '+' : ''}${e.pct}%`;
+    case 'perCount': return `デッキの${esc(e.who.join('・'))}${e.per}枚につき［${e.then.map(effText).join('・')}］`;
+    case 'costMod': return `消費AP${e.n > 0 ? '+' : ''}${e.n}`;
+    case 'apRate': return `AP回復速度${e.pct > 0 ? '+' : ''}${e.pct}%`;
+    default: return e.t;
+  }
+}
+const effsText = list => list?.length ? list.map(effText).join('／') : '<span class="muted">（効果なし）</span>';
+function traitText(x) {
+  const ef = () => effsText(x.effects);
+  const c = x.cond ? `［${condText(x.cond)}］` : '';
+  switch (x.t) {
+    case 'onDraw': return `ドロー時${c}：${ef()}`;
+    case 'overSection': return `セクション切替時${c}：${ef()}`;
+    case 'handOut': return `手札から捨てた時：${ef()}`;
+    case 'onShuffle': return `山札再構成時：${ef()}`;
+    case 'heartCollect': return `手札で${x.n}個回収${c}：${ef()}`;
+    case 'onMemberPlay': return `${c}${whoText(x.who)}スキル使用時：${ef()}`;
+    case 'onSelfPlay': return `${x.nth ? x.nth + '回目の' : ''}使用時${c}${x.max ? `（${x.max}回まで）` : ''}：${ef()}`;
+    case 'whileInHand': return `手札にある間：${ef()}`;
+    case 'limit': return `${x.n}回使用で除外${x.effects?.length ? '：' + ef() : ''}`;
+    case 'encore': return '使用後山札へ';
+    case 'costGrow': return `使うたび消費AP${x.n > 0 ? '+' : ''}${x.n}${x.max ? `（最大${x.max}）` : ''}`;
+    case 'costCond': return `${c}消費AP${x.n}`;
+    case 'costPerHand': return `${c}手札の${x.kinds ? 'メイン効果' + kindsJp(x.kinds) + 'の' : whoText(x.who)}カード1枚につき消費AP${x.n}`;
+    case 'chainMain': return `メイン効果${kindsJp(x.kinds)}のスキル使用後ドロー率${x.strong ? '大' : ''}UP`;
+    case 'noDraw': return x.after ? `${whoText(x.after)}スキル使用後のみドロー` : 'ドローされない';
+    case 'chain': return `${whoText(x.who)}使用後ドロー率${x.strong ? '大' : ''}UP`;
+    case 'favorite': return `${c}ドロー率${x.strong ? '大' : ''}UP`;
+    case 'favoriteStart': return '初期手札に入りやすい';
+    case 'center': return `センター時：${ef()}`;
+    case 'bonus': return `${c}追加：${ef()}`;
+    default: return x.t;
+  }
+}
+const marks = (part) => (part?.unparsed?.length ? '<span class="warn" title="自動解釈できない部分あり">⚠</span>' : '') + (part?.est ? '<span class="est" title="推定値">≈</span>' : '');
+const cardMarks = d => marks(d.skill) + (d.traitUnparsed?.length ? '<span class="warn" title="特性に未対応部分あり">⚠</span>' : '');
+function cardDetail(d) {
+  const un = list => list?.length ? `<div class="warn">未対応：${list.map(esc).join(' ／ ')}</div>` : '';
+  return `<div class="orig">スキル[AP${d.cost}] ${esc(d.skill.name)}：${esc(d.skill.text)}</div>
+    <div class="parsed">→ ${effsText(d.skill.effects)} ${marks(d.skill)}</div>${un(d.skill.unparsed)}
+    ${d.sa ? `<div class="orig" style="color:var(--yellow)">SA[AP${d.sa.cost}] ${esc(d.sa.name)}：${esc(d.sa.text)}</div>
+    <div class="parsed">→ ${effsText(d.sa.effects)} ${marks(d.sa)}</div>${un(d.sa.unparsed)}` : ''}
+    ${d.traitText ? `<div class="orig">特性 ${esc(d.traitName)}：${esc(d.traitText)}</div>
+    <div class="parsed">→ ${d.traits.length ? d.traits.map(traitText).join('／') : '（なし）'}</div>${un(d.traitUnparsed)}` : ''}`;
+}
+const img = (src, cls = '') => src ? `<img src="${esc(src)}" loading="lazy" alt="" class="${cls}" referrerpolicy="no-referrer">` : '';
+
+/* ---------------- 楽曲選択 ---------------- */
+let song = SONGS.find(s => s.id === localStorage.getItem('hs4_song')) || SONGS[0] || null;
+function renderSongSelect() {
+  const sel = $('songSelect'); sel.innerHTML = '';
+  const groups = {};
+  for (const s of SONGS) (groups[s.category] ||= []).push(s);
+  for (const [cat, list] of Object.entries(groups)) {
+    const og = document.createElement('optgroup'); og.label = cat;
+    for (const s of list) { const o = document.createElement('option'); o.value = s.id; o.textContent = s.name + (s.estimated ? '（構成推定）' : ''); og.appendChild(o); }
+    sel.appendChild(og);
+  }
+  if (song) sel.value = song.id;
+  sel.onchange = () => { song = SONGS.find(s => s.id === sel.value); localStorage.setItem('hs4_song', song.id); deck = loadDeck(song.term); renderAll(); };
+}
+function renderSongInfo() {
+  if (!song) { $('songInfo').textContent = '楽曲がありません'; return; }
+  const t = TERMS[song.term];
+  $('songTerm').textContent = `${t.name}デッキ（AP上限${t.apMax}／メンタル上限${t.mentalCapRate * 100}%${t.cooldown ? '／クールタイムあり' : ''}）`;
+  $('songJacket').src = song.image || ''; $('songJacket').style.visibility = song.image ? 'visible' : 'hidden';
+  $('songInfo').innerHTML = `<b>${esc(song.name)}</b>　属性 ${ATTR_JP[song.attr]}／センター ${esc(song.center)}／${song.bars}小節（ビートハート${song.bars}回）／BPM ${song.bpm}${song.bpmEstimated ? '<span class="est">（仮）</span>' : ''}／${song.duration.toFixed(0)}秒<br>
+    歌唱：${song.singers.map(shortName).join('・')}<br>
+    セクション：${song.sections.map(s => `${s.fever ? '★' : ''}${esc(s.name)} ${s.bars}小節${s.estimated ? '<span class="est">（推定）</span>' : ''}`).join(' → ')}<br>
+    <span class="muted">目標LOVE（仮）：${starsOf(song).map((v, i) => `☆${i + 1} ${fmt(v)}`).join('　')}</span>`;
+}
+
+/* ---------------- デッキ編成 ---------------- */
+const rarityRank = r => { const i = LLLL.RARITY_ORDER.indexOf(r); return i < 0 ? 99 : i; };
+function loadDeck(term) {
+  const d = JSON.parse(localStorage.getItem('hs4_deck_' + term) || 'null');
+  return d && d.members ? d : autoDeck(term);
+}
+function saveDeck() { localStorage.setItem('hs4_deck_' + song.term, JSON.stringify(deck)); }
+function emptyDeck(term) {
+  const rule = LLLL.DECK_RULE[term];
+  return { members: Object.fromEntries(LLLL.TERM_MEMBERS[term].map(m => [m, Array(rule.perMember).fill(null)])), free: Array(rule.free).fill(null), ace: null };
+}
+// LRは自分の枠に加え、どのメンバーのサイド枠にも入れられる
+// 例外: 大賀美沙知は102・103期、「スクールアイドルクラブ102期生」は102〜104期のメンバーのサイド枠に入れられる
+const sideTerms = d => d.members.length === 1 && d.members[0] === '大賀美沙知' ? ['102期生', '103期生']
+  : /スクールアイドルクラブ102期生/.test(d.name) ? ['102期生', '103期生', '104期生'] : [];
+const sideExtraOk = (d, member) => sideTerms(d).some(t => LLLL.UNITS[t].includes(member));
+const slotOk = (d, member, idx = 0) => {
+  if (d.token) return false;
+  if (!member) return true;
+  if (idx > 0 && sideExtraOk(d, member)) return true;
+  return !d.special && (d.members[0] === member || (idx > 0 && d.rarity === 'LR'));
+};
+const cardScore = d => (d.skill.unparsed.length + d.traitUnparsed.length) * 10 + rarityRank(d.rarity) - d.srcId / 10000;
+function autoDeck(term) {
+  const deck = emptyDeck(term), used = new Set();
+  // DR・LR は癖が強く簡易オートでは手札に詰まりやすいため、おすすめ編成では使わない
+  const pool = CARD_LIST.filter(d => d.rarity !== 'DR' && d.rarity !== 'LR').sort((a, b) => cardScore(a) - cardScore(b));
+  for (const m of LLLL.TERM_MEMBERS[term]) {
+    const ids = deck.members[m];
+    for (let i = 0; i < ids.length; i++) { const d = pool.find(x => !used.has(x.id) && slotOk(x, m)); if (d) { ids[i] = d.id; used.add(d.id); } }
+  }
+  for (let i = 0; i < deck.free.length; i++) { const d = pool.find(x => !used.has(x.id) && !LLLL.TERM_MEMBERS[term].includes(x.members[0]) && slotOk(x)); if (d) { deck.free[i] = d.id; used.add(d.id); } }
+  const center = song && deck.members[song.center]?.[0];
+  deck.ace = center || Object.values(deck.members).flat().find(Boolean) || null;
+  return deck;
+}
+let deck = song ? loadDeck(song.term) : null;
+
+function slotHtml(id, label) {
+  const d = CARD_DB[id];
+  if (!d) return { cls: 'slot empty', html: '＋ 空き' };
+  return { cls: 'slot' + (deck.ace === id ? ' ace' : ''), html: `${img(d.image)}<div><span class="tag">${label}</span><div class="nm">${deck.ace === id ? '★' : ''}[${d.rarity}] ${esc(d.name)} ${cardMarks(d)}</div>
+    <div><span class="${MOOD_CLS[d.mood]}">${MOOD_JP[d.mood]}</span>／AP${d.cost}</div><div class="muted">${effsText(d.skill.effects)}</div></div>` };
+}
+function renderDeck() {
+  const box = $('members'); box.innerHTML = '';
+  if (!song) return;
+  let emptySide = 0, filled = 0;
+  const rows = [...Object.entries(deck.members).map(([m, ids]) => ({ m, ids })), ...(deck.free.length ? [{ m: null, ids: deck.free }] : [])];
+  for (const { m, ids } of rows) {
+    const row = document.createElement('div'); row.className = 'mrow';
+    row.innerHTML = `<div class="mname">${m ? esc(m) : 'フリー枠'}${m === song.center ? '<small>センター</small>' : ''}${m && song.singers.includes(m) ? '<small>歌唱</small>' : ''}${!m ? '<small>数値は反映されない</small>' : ''}</div>`;
+    const slots = document.createElement('div'); slots.className = 'slots';
+    ids.forEach((id, i) => {
+      if (CARD_DB[id]) filled++; else if (m) emptySide++;
+      const s = slotHtml(id, m ? (i === 0 ? 'メイン' : 'サイド') : 'フリー');
+      const el = document.createElement('div'); el.className = s.cls; el.innerHTML = s.html;
+      el.onclick = () => openPicker(m, i);
+      slots.appendChild(el);
+    });
+    row.appendChild(slots); box.appendChild(row);
+  }
+  const all = [...Object.values(deck.members).flat(), ...deck.free];
+  const aceOk = deck.ace && all.includes(deck.ace);
+  $('deckInfo').innerHTML = `${filled}枚　空き${emptySide}（AP回復速度 ${Math.max(5, 100 - emptySide * 10)}%）　エース：${aceOk ? esc(CARD_DB[deck.ace].name) : '<span class="warn">未設定</span>'}`;
+  $('btnStart').disabled = filled === 0 || !aceOk;
+}
+const UNPARSED_OF = { skill: d => d.skill.unparsed.length > 0, sa: d => !!d.sa?.unparsed?.length, trait: d => d.traitUnparsed.length > 0 };
+const UNPARSED_JP = { skill: 'スキル', sa: 'SP', trait: '特性' };
+const unparsedParts = d => Object.keys(UNPARSED_OF).filter(k => UNPARSED_OF[k](d));
+const hasEst = d => !!(d.skill.est || d.sa?.est);
+const pickOpt = JSON.parse(localStorage.getItem('hs4_pickopt') || '{}');
+// 旧形式（noWarn: true/false）からの移行
+if (typeof pickOpt.noWarn !== 'object') pickOpt.noWarn = { skill: !!pickOpt.noWarn, sa: !!pickOpt.noWarn, trait: !!pickOpt.noWarn };
+function openPicker(member, idx) {
+  const arr = member ? deck.members[member] : deck.free;
+  const cur = arr[idx];
+  let focus = cur;
+  const used = new Set([...Object.values(deck.members).flat(), ...deck.free]);
+  const cands = CARD_LIST.filter(d => slotOk(d, member, idx) && (!used.has(d.id) || d.id === cur))
+    .sort((a, b) => rarityRank(a.rarity) - rarityRank(b.rarity) || b.srcId - a.srcId);
+  const box = $('pickerBox');
+  box.innerHTML = `<div class="pickHead"><b>${member ? esc(member) + '／' + (idx === 0 ? 'メイン' : 'サイド') : 'フリー枠'}</b>
+    <input type="search" id="pickFilter" placeholder="カード名・効果で絞り込み">
+    <span title="自動解釈できない効果を含むカードを隠す">未対応(<span class="warn">⚠</span>)を除く：${Object.keys(UNPARSED_OF).map(k => `<label><input type="checkbox" id="pickNoWarn_${k}"${pickOpt.noWarn[k] ? ' checked' : ''}>${UNPARSED_JP[k]}</label>`).join(' ')}</span>
+    <label title="数値が書かれておらず推定値で動くカードを隠す"><input type="checkbox" id="pickNoEst"${pickOpt.noEst ? ' checked' : ''}>推定値(<span class="est">≈</span>)を除く</label>
+    <span style="flex:1"></span>
+    ${cur ? `<button id="pickAce">${deck.ace === cur ? '★ エース解除' : '★ エースにする'}</button><button id="pickRemove">外す</button>` : ''}
+    <button id="pickClose">閉じる</button></div>
+    <div class="pickBody"><div class="pickGrid" id="pickList"></div><div class="pickDetail" id="pickDetail"></div></div>`;
+  const close = () => { $('picker').classList.remove('show'); saveDeck(); renderDeck(); };
+  $('pickClose').onclick = close;
+  if (cur) {
+    $('pickAce').onclick = () => { deck.ace = deck.ace === cur ? null : cur; close(); };
+    $('pickRemove').onclick = () => { arr[idx] = null; if (deck.ace === cur) deck.ace = null; close(); };
+  }
+  const choose = id => { const prev = arr[idx]; arr[idx] = id; if (!deck.ace || deck.ace === prev) deck.ace = id; close(); };
+  const renderDetail = () => {
+    const d = CARD_DB[focus], pd = $('pickDetail');
+    if (!d) { pd.innerHTML = '<div class="muted">カードをクリックすると詳細を表示します</div>'; return; }
+    pd.innerHTML = `<div class="pdTop">${img(d.image)}<div><b>[${d.rarity}] ${esc(d.name)}</b> ${cardMarks(d)}<br>${esc(d.members.map(shortName).join('＆'))}<br>
+      <span class="${MOOD_CLS[d.mood]}">${MOOD_JP[d.mood]}</span>／${STYLE_JP[d.style]}／メンタル${d.mental}<br>
+      ${d.id === cur ? '<button disabled>選択中</button>' : '<button class="primary" id="pickChoose">このカードにする</button>'}</div></div>${cardDetail(d)}`;
+    if (d.id !== cur) $('pickChoose').onclick = () => choose(d.id);
+  };
+  const render = () => {
+    const q = $('pickFilter').value.trim();
+    // 編成中のカードはフィルターに関わらず表示する
+    const list = cands.filter(d => d.id === cur || ((!q || (d.name + d.skill.text + (d.sa?.text || '') + d.traitText + d.members.join('')).includes(q))
+      && !unparsedParts(d).some(k => pickOpt.noWarn[k]) && !(pickOpt.noEst && hasEst(d))));
+    const pl = $('pickList'); pl.innerHTML = '';
+    for (const d of list) {
+      const el = document.createElement('div'); el.className = 'pg' + (d.id === cur ? ' cur' : '') + (d.id === focus ? ' sel' : '');
+      const parts = unparsedParts(d);
+      el.title = `[${d.rarity}] ${d.name}（${d.members.map(shortName).join('＆')}）${parts.length ? '\n未対応あり：' + parts.map(k => UNPARSED_JP[k]).join('・') : ''}`;
+      el.innerHTML = `${img(d.image)}<span class="rar">${d.rarity}</span><span class="mk">${parts.length ? `<span class="warn">⚠${parts.map(k => UNPARSED_JP[k][0]).join('')}</span>` : ''}${hasEst(d) ? '<span class="est">≈</span>' : ''}</span><div class="cap">${d.id === cur ? '✔ ' : ''}${esc(d.name)}</div>`;
+      el.onclick = () => { focus = d.id; pl.querySelectorAll('.pg.sel').forEach(x => x.classList.remove('sel')); el.classList.add('sel'); renderDetail(); };
+      pl.appendChild(el);
+    }
+    if (!list.length) pl.innerHTML = '<div class="muted">該当するカードがありません</div>';
+  };
+  const saveOpt = () => {
+    for (const k of Object.keys(UNPARSED_OF)) pickOpt.noWarn[k] = $('pickNoWarn_' + k).checked;
+    pickOpt.noEst = $('pickNoEst').checked; localStorage.setItem('hs4_pickopt', JSON.stringify(pickOpt)); render();
+  };
+  $('pickFilter').oninput = render;
+  for (const k of Object.keys(UNPARSED_OF)) $('pickNoWarn_' + k).onchange = saveOpt;
+  $('pickNoEst').onchange = saveOpt;
+  render(); renderDetail();
+  $('picker').classList.add('show');
+  $('pickList').querySelector('.pg.cur')?.scrollIntoView({ block: 'center' });
+}
+$('picker').onclick = e => { if (e.target.id === 'picker') { $('picker').classList.remove('show'); renderDeck(); } };
+$('btnDefault').onclick = () => { deck = autoDeck(song.term); saveDeck(); renderDeck(); };
+$('btnClear').onclick = () => { deck = emptyDeck(song.term); saveDeck(); renderDeck(); };
+$('btnStart').onclick = startLive;
+
+function renderReport() {
+  const r = BUILT.report; if (!r) return;
+  $('parseReport').innerHTML = `カード自動解釈：${r.cards}枚中 スキル${r.skillOk}／SA${r.saOk}／特性${r.traitOk}枚が全文解釈、すべて解釈 ${r.allOk}枚。推定値を含む ${r.est}枚。生成カード ${r.tokens}種。`;
+}
+function renderAll() { renderSongSelect(); renderSongInfo(); renderDeck(); renderReport(); }
+
+/* ---------------- ライブ ---------------- */
+let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], flash = 0, handSig = '';
+let prevAuto = { c: false, s: false, w: false, ...JSON.parse(localStorage.getItem('hs4_auto') || '{}') };
+let waiting = false, waitAfterUse = false, lastPlayable = new Set(), rpEvents = [];
+let bornCards = new Set();
+let drag = null;
+function deckEntries() {
+  const entries = [];
+  let emptySide = 0;
+  for (const [m, ids] of Object.entries(deck.members)) ids.forEach((id, i) => { if (CARD_DB[id]) entries.push({ id, role: i === 0 ? 'main' : 'side' }); else emptySide++; });
+  deck.free.forEach(id => { if (CARD_DB[id]) entries.push({ id, role: 'free' }); });
+  return { term: song.term, entries, emptySide, ace: deck.ace };
+}
+function startLive() {
+  saveDeck();
+  g = new Live({ song, deck: deckEntries(), cardDb: CARD_DB });
+  g.autoCollect = prevAuto.c; g.autoSkill = prevAuto.s; g.autoWait = prevAuto.w;
+  rpEvents = [];
+  paused = true; selCard = -1; popups = []; handSig = ''; waiting = false; waitAfterUse = false; lastPlayable = new Set(); drag = null; bornCards.clear();
+  $('pauseMenu').classList.remove('show'); $('pileView').classList.remove('show'); $('imitZone').innerHTML = '';
+  renderExButtons();
+  syncToggles(); show('liveScreen'); renderHand(true); drainEvents();
+  // カウントダウン 3→2→1→START
+  const cdEl = $('countdown'); cdEl.style.display = 'flex';
+  const steps = ['3', '2', '1', 'START'];
+  let si = 0;
+  const tick = () => {
+    if (si < steps.length) {
+      const isStart = steps[si] === 'START';
+      cdEl.innerHTML = `<span class="${isStart ? 'start' : 'num'}">${steps[si]}</span>`;
+      si++;
+      setTimeout(tick, isStart ? 600 : 700);
+    } else {
+      cdEl.style.display = 'none'; cdEl.innerHTML = '';
+      paused = false;
+      lastTs = performance.now(); requestAnimationFrame(loop);
+    }
+  };
+  tick();
+}
+function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
+function syncToggles() {
+  prevAuto = { c: g.autoCollect, s: g.autoSkill, w: g.autoWait };
+  localStorage.setItem('hs4_auto', JSON.stringify(prevAuto));
+  $('btnAutoCollect').classList.toggle('on', g.autoCollect);
+  $('btnAutoSkill').classList.toggle('on', g.autoSkill);
+  $('btnAutoWait').classList.toggle('on', g.autoWait);
+  $('btnAutoCollect').title = `ハートが${CONFIG.autoCollectHearts}個たまると自動で回収（${g.autoCollect ? 'ON' : 'OFF'}）`;
+  $('btnAutoSkill').title = `スキルを自動で使用（${g.autoSkill ? 'ON' : 'OFF'}）`;
+  $('btnAutoWait').title = g.autoSkill ? 'SKILLオート中は動作しません' : `カードが使えるようになると自動で止まります。タップで再開（${g.autoWait ? 'ON' : 'OFF'}）`;
+}
+$('btnAutoCollect').onclick = () => { g.autoCollect = !g.autoCollect; syncToggles(); };
+$('btnAutoSkill').onclick = () => { g.autoSkill = !g.autoSkill; selCard = -1; if (g.autoSkill) waiting = false; syncToggles(); };
+$('btnAutoWait').onclick = () => { g.autoWait = !g.autoWait; if (!g.autoWait) waiting = false; syncToggles(); };
+$('btnSkip').onclick = () => { if (paused) return; waiting = false; g.autoCollect = true; g.autoSkill = true; while (!g.finished) g.update(0.05); drainEvents(); };
+$('stage').addEventListener('pointerdown', () => {
+  if (paused || g.finished) return;
+  if (waiting) { waiting = false; return; }
+  g.collect('tap'); drainEvents();
+});
+$('btnSA').onclick = () => { if (!paused && g.useSA()) { onManualUse(); drainEvents(); renderHand(true); } };
+function renderExButtons() {
+  const z = $('exZone'); z.innerHTML = '';
+  for (const c of g.exCards) {
+    const b = document.createElement('button'); b.className = 'exBtn';
+    b.title = `EXスペシャルアピール「${c.def.sa.name}」（AP${c.def.sa.cost}）\n${c.def.sa.text}`;
+    b.innerHTML = `${img(c.def.image)}<span>EX ${c.def.sa.cost}</span>`;
+    b.onclick = e => { e.stopPropagation(); if (!paused && g.useEx(c)) { onManualUse(); drainEvents(); renderHand(true); } };
+    b._card = c; z.appendChild(b);
+  }
+}
+window.addEventListener('resize', () => { if (g && $('liveScreen').classList.contains('active')) renderHand(true); });
+
+/* 一時停止メニュー */
+function openMenu() {
+  if (!g || g.finished) return;
+  paused = true; $('pauseMenu').classList.add('show'); renderMenu();
+}
+function renderMenu() {
+  $('pmHearts').innerHTML = `<div><span class="h">♥</span> × ${fmt(g.hearts.length)} <small>/ ${fmt(g.heartCap)}</small></div><div><span class="h">♡</span> × ${fmt(g.attractPct)} <small>%</small></div>`;
+  hudDials($('pmVolt'), $('pmMental'), $('pmAp'));
+  drawAnalyzerTo($('pmAnalyzer'));
+  $('pmDetail').innerHTML = detailHtml();
+}
+function closeMenu() { $('pauseMenu').classList.remove('show'); $('pmDetail').classList.remove('show'); paused = false; lastTs = performance.now(); }
+$('btnMenu').onclick = openMenu;
+$('pmResume').onclick = closeMenu;
+$('pmRetry').onclick = () => { closeMenu(); startLive(); };
+$('pmRetire').onclick = () => { closeMenu(); g.finished = true; show('deckScreen'); renderDeck(); };
+$('pmDetailBtn').onclick = () => $('pmDetail').classList.toggle('show');
+$('pmCards').onclick = () => openPiles(true);
+function detailHtml() {
+  const cd = Math.max(0, g.cooldownUntil - g.time);
+  const chips = [
+    ...g.stageZone.map(s => `<span class="chip stage">STAGE ${esc(s.card.def.name)}：${CAT_JP[s.p.absorb]} ${Math.round(s.absorbed)}/${s.p.cond.amount ?? '-'}</span>`),
+    ...g.boosts.map(b => `<span class="chip boost">${whoText(b.who)}${CAT_JP[b.target]}+${b.pct}% ${b.count === Infinity ? SCOPE_JP[b.scope?.startsWith('hand') ? 'hand' : b.scope] || '' : '残' + b.count}</span>`),
+    ...g.amps.map(a => `<span class="chip amp">${whoText(a.who)}増幅+${a.pct}% ${a.count === Infinity ? SCOPE_JP[a.scope?.startsWith('hand') ? 'hand' : a.scope] || '' : '残' + a.count}</span>`),
+  ].join('') || '<span class="muted">なし</span>';
+  return `<b>${esc(song.name)}</b>　${esc(g.section.name)}${g.fever ? '（FEVER）' : ''}　ムード ${Math.round(g.mood)}<br>
+    AP ${g.ap.toFixed(1)} / ${g.apMax}（+${g.apRegenPerSec().toFixed(2)}/秒）　メンタル ${Math.ceil(g.mental)} / ${g.mentalMax}${g.protect ? `　プロテクト${Math.ceil(g.protect)}` : ''}${g.guard ? `　ガード${Math.ceil(g.guard)}` : ''}<br>
+    ボルテージLv.${g.voltLv}（上限${g.voltLvCap}）　ヒートアップ ${Math.round(Math.min(CONFIG.heatUpCap, g.modSum('heatUp')) * 100)}%　ビートハート ${g.beatHeartCount()}個/小節<br>
+    手札 ${g.hand.length} / 上限${g.handLimit}　山札 ${g.drawPile.length}　捨札 ${g.discard.length}　除外 ${g.excluded.length}<br>
+    1ハート ${fmt(g.perHeartLove(g.rank))}　LOVE上限 ${ENGINE.loveCapUnits(g.hearts.length, g.attractPct, g.effVolt).toFixed(1)}×INT　${g.cooldown ? (cd > 0 ? `クールタイム ${cd.toFixed(2)}秒` : 'スキル使用可') : 'クールタイムなし'}<br>
+    <div style="margin-top:4px">ステージ・ブースト・増幅：${chips}</div>`;
+}
+
+/* カード確認（手札・捨札・山札） */
+let pileFromMenu = false, pileWasPaused = false;
+function openPiles(fromMenu) {
+  if (!g) return;
+  pileFromMenu = fromMenu;
+  if (!fromMenu) { pileWasPaused = paused; paused = true; }
+  $('pauseMenu').classList.remove('show');
+  // 山札は引く順番が分からないように並べ替える
+  const sorted = list => [...list].sort((a, b) => g.costOf(a) - g.costOf(b) || String(a.def.id).localeCompare(String(b.def.id)));
+  const groups = [['手札確認', g.hand], ['捨札確認', g.discard], ['山札確認', sorted(g.drawPile)], ['ステージ', g.stageZone.map(s => s.card)], ['除外', g.excluded]];
+  const all = [];
+  $('pileBody').innerHTML = groups.filter(([t, l], i) => i < 3 || l.length).map(([t, l]) =>
+    `<h4>${t}（${l.length}枚）</h4><div class="pileGrid">${l.length ? l.map(c => { all.push(c); return `<div class="pcard" data-i="${all.length - 1}"><span class="cost">${g.costOf(c)}</span>${img(c.def.image)}<span class="nm">${esc(c.def.name)}</span></div>`; }).join('') : '<div class="empty">なし</div>'}</div>`).join('');
+  $('pileBody').querySelectorAll('.pcard').forEach(el => { el.onclick = () => showPileCard(all[+el.dataset.i]); });
+  $('pileCardInfo').style.display = 'none';
+  $('pileView').classList.add('show');
+}
+function showPileCard(c) {
+  const d = c.def, box = $('pileCardInfo');
+  box.innerHTML = `<div class="pdTop">${img(d.image)}<div><b>${d.rarity ? `[${d.rarity}] ` : ''}${esc(d.name)}</b> ${cardMarks(d)}<br>${c.token ? '生成カード' : esc(c.members.map(shortName).join('＆'))}${c.role === 'side' ? '（サイド）' : c.role === 'free' ? '（フリー）' : ''}<br>
+    <span class="${MOOD_CLS[d.mood]}">${MOOD_JP[d.mood]}</span>／消費AP ${g.costOf(c)}（基本${d.cost}）<br><button id="pileInfoClose">説明を閉じる</button></div></div>${cardDetail(d)}`;
+  box.style.display = 'block';
+  $('pileInfoClose').onclick = () => { box.style.display = 'none'; };
+}
+function closePiles() {
+  $('pileView').classList.remove('show');
+  if (pileFromMenu) { $('pauseMenu').classList.add('show'); renderMenu(); }
+  else { paused = pileWasPaused; lastTs = performance.now(); }
+}
+$('pileClose').onclick = closePiles;
+$('btnPiles').onclick = () => openPiles(false);
+$('btnDeckAll').onclick = () => openPiles(false);
+
+// AUTO WAIT：カードを使ったら再開し、クールタイム明けに使えるカードがあればまた止める
+function onManualUse() { waiting = false; waitAfterUse = true; }
+function checkWait() {
+  const now = new Set(g.hand.filter(c => g.canPlay(c)).map(c => c.uid));
+  if (g.autoWait && !g.autoSkill && !waiting && !g.finished && now.size) {
+    if ((waitAfterUse && !g.coolingDown) || [...now].some(u => !lastPlayable.has(u))) waiting = true;
+  }
+  if (!g.coolingDown) waitAfterUse = false;
+  lastPlayable = now;
+}
+
+/* 手札（扇形）。タップで選択→もう一度タップか上スワイプで使用 */
+const MOOD_COLOR = { happy: '#ffd23f', mellow: '#4aa3ff', neutral: '#cccccc' };
+const SWIPE_PX = 50;
+const cardHeight = el => el.offsetHeight || parseFloat(el.style.getPropertyValue('--w')) * 1.4 || 120;
+const heldTransform = (el, dy = 0) => `translateY(${dy - cardHeight(el) / 4}px) ${el.dataset.base || 'translateY(0)'}`;
+function renderHand(force) {
+  const sig = g.hand.map(c => c.uid + ':' + g.costOf(c)).join() + '|' + selCard + '|' + g.handLimit + '|' + g.hand.map(c => g.canPlay(c) ? 1 : 0).join('') + Math.round(g.mood / 10);
+  if (drag || (!force && sig === handSig)) return; handSig = sig;
+  const h = $('hand'); h.innerHTML = '';
+  const n = g.hand.length, W = h.clientWidth || 360, pad = 14;
+  // 常に「8枚時」のカード幅を基準にし、現在のサイズから約10%小さくする。
+  const overlap = 0.3175;
+  const referenceCardCount = 8;
+  const cw = Math.min(97.2, (W - pad * 2) / (1 + (referenceCardCount - 1) * (1 - overlap)));
+  const step = cw * (1 - overlap);
+  const x0 = (W - (cw + step * (n - 1))) / 2;
+  g.hand.forEach((c, i) => {
+    const d = c.def, el = document.createElement('div');
+    const off = i - (n - 1) / 2, rot = off * Math.min(4, 18 / Math.max(n, 1)), lift = off * off * 2;
+    const cost = g.costOf(c), costCls = cost < d.cost ? ' down' : cost > d.cost ? ' up' : '';
+    el.dataset.base = `translateY(${lift}px) rotate(${rot}deg)`;
+    const isBorn = bornCards.has(c.uid);
+    el.className = 'hcard' + (i === selCard ? ' sel' : '') + (g.canPlay(c) ? '' : ' cant') + (g.moodMult(d.mood) > 1.1 ? ' glow' : '') + (i >= g.handLimit ? ' over' : '') + (c.token ? ' token' : '') + (isBorn ? ' enter' : '');
+    if (isBorn) bornCards.delete(c.uid);
+    el.dataset.base = `translateY(${lift}px) rotate(${rot}deg)`;
+    el.style.cssText = `--w:${cw}px;left:${x0 + step * i}px;z-index:${i === selCard ? 50 : i + 1};transform:${el.dataset.base}`;
+    if (i === selCard) el.style.transform = heldTransform(el);
+    if (isBorn) el.style.setProperty('--enter-transform', el.dataset.base);
+    el.title = `${d.name}（消費AP ${cost}）\n${d.skill.text}`;
+    el.innerHTML = `<div class="cost${costCls}">${cost}</div>${img(d.image)}<span class="moodDot" style="background:${MOOD_COLOR[d.mood]}"></span><div class="nm">${esc(d.name)}</div>`;
+    bindCardGesture(el, c.uid);
+    h.appendChild(el);
+  });
+  const sc = g.hand[selCard];
+  $('selInfo').innerHTML = sc ? `<b>${esc(sc.def.name)}</b>［AP${g.costOf(sc)}］ ${effsText(sc.def.skill.effects)}` : '<span class="muted">タップで選択・もう一度タップか上にスワイプで使用</span>';
+}
+function useCard(uid) {
+  const i = g.hand.findIndex(c => c.uid === uid);
+  if (i < 0) return;
+  if (g.playCard(i)) { selCard = -1; onManualUse(); }
+  else $('log').textContent = '使用できません（AP不足・クールタイム中など）';
+  drainEvents();
+}
+function bindCardGesture(el, uid) {
+  el.onpointerdown = e => {
+    if (paused || g.finished) return;
+    const i = g.hand.findIndex(c => c.uid === uid);
+    if (i < 0) return;
+    drag = { uid, el, x: e.clientX, y: e.clientY, dy: 0, moved: false, pointerId: e.pointerId, selBefore: selCard };
+    selCard = i;
+    try { el.setPointerCapture(e.pointerId); } catch { /* 合成イベントなど */ }
+    el.classList.add('drag');
+    updateHeldCard(i);
+  };
+  el.onpointermove = e => {
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) drag.moved = true;
+
+    const hand = $('hand');
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.hcard');
+    if (target?.parentElement === hand) {
+      const i = [...hand.children].indexOf(target);
+      if (i >= 0 && g.hand[i]?.uid !== drag.uid) updateHeldCard(i);
+    }
+
+    const cardH = cardHeight(drag.el);
+    const maxLift = -(cardH * 0.3);
+    drag.dy = dy;
+    const liftDy = Math.max(maxLift, Math.min(0, dy));
+    if (selCard >= 0) {
+      const held = $('hand').children[selCard];
+      if (held) held.style.transform = heldTransform(held, liftDy);
+    }
+  };
+  el.onpointerup = e => {
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const { uid: heldUid, moved, dy, selBefore } = drag;
+    drag = null;
+    if (!paused && !g.finished) {
+      const i = g.hand.findIndex(c => c.uid === heldUid);
+      if (dy < -SWIPE_PX) useCard(heldUid);
+      else if (!moved && i >= 0) {
+        if (selBefore === i) useCard(heldUid);
+        else selCard = i;
+      }
+    }
+    renderHand(true);
+  };
+  el.onpointercancel = () => { if (drag) { drag = null; selCard = -1; renderHand(true); } };
+}
+
+function updateHeldCard(i) {
+  if (i < 0) return;
+  selCard = i;
+  if (drag) drag.uid = g.hand[i].uid;
+  const cards = $('hand').children;
+  for (let j = 0; j < cards.length; j++) {
+    const el = cards[j], base = el.dataset.base || 'translateY(0)';
+    el.classList.toggle('sel', j === i);
+    el.classList.toggle('drag', j === i && !!drag);
+    el.style.zIndex = j === i ? 50 : String(j + 1);
+    el.style.transform = j === i ? heldTransform(el) : base;
+  }
+  const c = g.hand[i];
+  if (c) $('selInfo').innerHTML = `<b>${esc(c.def.name)}</b>［AP${g.costOf(c)}］ ${effsText(c.def.skill.effects)}`;
+}
+function renderImitations() {
+  const html = g.stageZone.map(s => `<div class="imit" title="${esc(s.card.def.name)}">${img(s.card.def.image)}${CAT_JP[s.p.absorb]}<br>${fmt(s.absorbed)}/${s.p.cond.amount ?? '-'}</div>`).join('');
+  if ($('imitZone').innerHTML !== html) $('imitZone').innerHTML = html;
+}
+function showUsing(c) {
+  if (!c) return;
+  const u = $('usingCard');
+  u.innerHTML = `${img(c.def.image)}<div>${esc(c.def.name)}</div>`;
+  u.classList.remove('show'); void u.offsetWidth; u.classList.add('show');
+}
+function drainEvents() {
+  for (const e of g.uiEvents) {
+    if (e.type === 'collect') { if (e.reason !== 'end') popups.push({ text: `${e.rank.name}  +${fmt(e.gain)}`, color: e.rank.color, t: 0 }); flash = 0.25; }
+    if (e.type === 'overflow') popups.push({ text: `OVERFLOW ${e.n}`, color: '#aaa', t: 0 });
+    if (e.type === 'sa') { popups.push({ text: `★ ${e.name} ★`, color: '#ffd23f', t: 0 }); showUsing(e.card || g.centerCard); rpEvents.push({ type: 'sa', time: e.time }); }
+    if (e.type === 'play') { showUsing(e.card); rpEvents.push({ type: 'play', time: e.time }); }
+    if (e.type === 'imitation') popups.push({ text: `IMITATION! ${e.name}`, color: '#5ee6ff', t: 0 });
+    if (e.type === 'trait') popups.push({ text: `${e.why}：${e.name}`, color: '#5ee6ff', t: 0 });
+    if (e.type === 'mentalDown') popups.push({ text: 'MENTAL DOWN', color: '#999', t: 0 });
+    if (e.type === 'section') popups.push({ text: e.fever ? `FEVER! ${e.name}` : e.name, color: e.fever ? '#ff5fc8' : '#fff', t: 0 });
+    if (e.type === 'log') $('log').textContent = e.msg;
+    if (e.type === 'finish') setTimeout(showResult, 500);
+    if (e.type === 'draw') bornCards.add(e.card.uid);
+  }
+  g.uiEvents = [];
+}
+function loop(ts) {
+  if (!g || !$('liveScreen').classList.contains('active')) return;
+  const dt = Math.min(0.1, (ts - lastTs) / 1000); lastTs = ts;
+  if (!paused && !waiting && !g.finished) {
+    const before = g.hand.map(c => c.uid).join();
+    g.update(dt);
+    if (before !== g.hand.map(c => c.uid).join()) {
+      if (drag) {
+        selCard = g.hand.findIndex(c => c.uid === drag.uid);
+        if (selCard < 0) drag = null;
+      } else selCard = -1;
+    }
+    drainEvents();
+  }
+  if (!paused && !g.finished) checkWait();
+  $('waitBand').classList.toggle('show', waiting && !paused);
+  renderHand(); renderImitations(); drawStage(dt); drawAnalyzerTo(av); updateHud();
+  if (!g.finished) requestAnimationFrame(loop);
+}
+function updateHud() {
+  $('sectionName').textContent = g.section.name + (g.fever ? '（FEVER）' : '');
+  const m = g.mood; $('moodVal').textContent = (m >= 0 ? 'ハッピー ' : 'メロウ ') + Math.round(Math.abs(m)) + (g.modSum('mood') ? '（補正あり）' : '');
+  $('moodVal').className = m >= 0 ? 'mood-h' : 'mood-m';
+  const lh = loveHtml(g.love); if ($('love').innerHTML !== lh) $('love').innerHTML = lh;
+  const s = starsOf(song);
+  $('starFill').style.width = starProgress(g.love, s) * 100 + '%';
+  $('starBar').querySelectorAll('i').forEach((el, i) => el.classList.toggle('got', g.love >= s[i]));
+  $('heartNum').textContent = fmt(g.hearts.length); $('heartCapTxt').textContent = fmt(g.heartCap);
+  $('attractTxt').textContent = fmt(g.attractPct);
+  hudDials($('voltDial'), $('mentalDial'), $('apDial'));
+  const c = g.centerCard, sa = c?.def.sa;
+  const saHtml = sa ? `${img(c.def.image)}<span>SA AP${sa.cost}${g.saUsed ? ' 使用済' : ''}</span>` : '<span>SAなし</span>';
+  if ($('btnSA').dataset.sig !== saHtml) { $('btnSA').innerHTML = saHtml; $('btnSA').dataset.sig = saHtml; $('btnSA').title = sa ? `${sa.name}：${sa.text}` : 'センターのメインカード未編成'; }
+  $('btnSA').disabled = !g.canSA();
+  for (const b of $('exZone').children) { b.disabled = !g.canEx(b._card); b.classList.toggle('used', b._card.exUsed); }
+  $('deckCount').textContent = g.deckCards().length;
+  $('discardCount').textContent = String(g.discard.length).padStart(2, '0');
+  $('drawCount').textContent = String(g.drawPile.length).padStart(2, '0');
+}
+// 先頭の0を薄く表示する（本家のLOVEカウンタ風）
+function loveHtml(v) {
+  if (v >= 1e15) return `${v.toExponential(3)}<small>LOVE</small>`;
+  const s = Math.floor(v).toString().padStart(12, '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const k = s.search(/[1-9]/);
+  return (k < 0 ? `<span class="z">${s}</span>` : `<span class="z">${s.slice(0, k)}</span>${s.slice(k)}`) + '<small>LOVE</small>';
+}
+// ★ゲージ：0→★1→★2→★3 を3等分して進める
+function starProgress(v, s) {
+  let lo = 0;
+  for (let i = 0; i < 3; i++) {
+    if (v < s[i]) return (i + Math.max(0, (v - lo) / (s[i] - lo))) / 3;
+    lo = s[i];
+  }
+  return 1;
+}
+function setDial(el, pct, html, down) {
+  el.style.setProperty('--p', Math.max(0, Math.min(100, pct)));
+  const d = el.querySelector('div'); if (d.innerHTML !== html) d.innerHTML = html;
+  el.classList.toggle('down', !!down);
+}
+function hudDials(v, m, a) {
+  setDial(v, g.voltProgress() * 100, g.modSum('inf_volt') ? '∞' : `${g.effVolt}${g.fever ? '<small>FEVER×2</small>' : ''}`);
+  const pct = g.mental / g.mentalMax * 100;
+  setDial(m, g.mentalInf ? 100 : g.mental / g.mentalCap * 100, g.mentalInf ? '∞' : g.mentalDown ? `DOWN<small>${Math.round(pct)}%</small>` : `${Math.round(pct)}<small>%</small>`, g.mentalDown);
+  setDial(a, g.apInf ? 100 : g.ap / g.apMax * 100, g.apInf ? '∞' : `${Math.floor(g.ap)}<small>/${g.apMax}</small>`);
+}
+
+/* ステージ描画（キャンバスは表示サイズ×devicePixelRatio に合わせる） */
+function fitCanvas(c) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return null;
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+  const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { W: w, H: h };
+}
+const cv = $('stage'), ctx = cv.getContext('2d');
+function heartPath(x, y, s) {
+  ctx.beginPath(); ctx.moveTo(x, y + s * 0.35);
+  ctx.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.5, y - s * 1.1, x, y - s * 0.45);
+  ctx.bezierCurveTo(x + s * 0.5, y - s * 1.1, x + s, y - s * 0.4, x, y + s * 0.35); ctx.closePath();
+}
+function drawStage(dt) {
+  const f = fitCanvas(cv); if (!f) return;
+  const { W, H } = f, r = g.rank;
+  ctx.clearRect(0, 0, W, H);
+  if (g.fever) { ctx.fillStyle = `rgba(255,95,200,${0.10 + 0.05 * Math.sin(g.time * 6)})`; ctx.fillRect(0, 0, W, H); }
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt); }
+  for (const h of g.hearts.slice(-300)) {
+    const age = g.time - h.born, left = CONFIG.heartLife - age;
+    if (left < 2 && Math.floor(age * 8) % 2 === 0) continue;
+    ctx.fillStyle = r.color; ctx.globalAlpha = 0.9;
+    heartPath(h.x * W, h.y * H + Math.sin(g.time * 2 + h.ph) * 4, 11); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'center';
+  ctx.font = 'bold 30px sans-serif'; ctx.fillStyle = r.color; ctx.fillText(g.hearts.length ? r.name : '', W / 2, 54);
+  ctx.font = '11px sans-serif'; ctx.fillStyle = '#ddd';
+  const next = RANKS[RANKS.indexOf(r) + 1];
+  ctx.fillText(`ハート ${fmt(g.hearts.length)} × VOLT ${g.effVolt} = ${fmt(g.rankValue)}${next ? `（次 ${next.name}: ${next.min}）` : ''}`, W / 2, 72);
+  ctx.fillText('タップでハート一括回収', W / 2, H - 8);
+  if (g.mentalDown) { ctx.font = 'bold 34px sans-serif'; ctx.fillStyle = '#aaa'; ctx.fillText('MENTAL DOWN', W / 2, H / 2); }
+  popups = popups.filter(p => (p.t += dt) < 1.4).slice(-6);
+  popups.forEach((p, i) => {
+    ctx.globalAlpha = 1 - p.t / 1.4; ctx.font = 'bold 18px sans-serif'; ctx.fillStyle = p.color;
+    ctx.fillText(p.text, W / 2, H / 2 + 40 - p.t * 60 - i * 26);
+  });
+  ctx.globalAlpha = 1;
+}
+/* ライブアナライザ（ムード・セクション・現在位置） */
+const av = $('analyzer');
+function drawAnalyzerTo(canvas) {
+  const f = fitCanvas(canvas); if (!f) return;
+  const actx = canvas.getContext('2d');
+  const { W, H } = f, D = song.duration, X = t => t / D * W, Y = m => H / 2 - m / 100 * (H / 2 - 10);
+  actx.clearRect(0, 0, W, H);
+  for (const s of song.sections) if (s.fever) { actx.fillStyle = '#ffd23f22'; actx.fillRect(X(s.start), 0, X(s.end) - X(s.start), H); }
+  actx.strokeStyle = '#ffffff33'; actx.beginPath(); actx.moveTo(0, H / 2); actx.lineTo(W, H / 2); actx.stroke();
+  actx.strokeStyle = '#ff5fc8'; for (const s of song.sections.slice(1)) { actx.beginPath(); actx.moveTo(X(s.start), 0); actx.lineTo(X(s.start), H); actx.stroke(); }
+  actx.strokeStyle = '#fff'; actx.lineWidth = 2; actx.beginPath();
+  for (let x = 0; x <= W; x += 2) { const y = Y(g.baseMoodAt(x / W * D)); x === 0 ? actx.moveTo(0, y) : actx.lineTo(x, y); }
+  actx.stroke(); actx.lineWidth = 1;
+  actx.fillStyle = '#ffd23f'; actx.beginPath(); actx.arc(X(g.time), Y(g.mood), 4, 0, 6.3); actx.fill();
+  actx.fillStyle = '#4aa3ffaa'; actx.fillRect(X(g.time) - 2, 0, 4, H);
+}
+
+/* ---------------- リザルト（プレイレポート） ---------------- */
+const MEMBER_COLOR = { '日野下花帆': '#f5a623', '村野さやか': '#3a6fd8', '大沢瑠璃乃': '#e8559a', '乙宗梢': '#3fae5a', '夕霧綴理': '#c8384a',
+  '藤島慈': '#f07fb8', '百生吟子': '#7fc7e6', '徒町小鈴': '#f2c94c', '安養寺姫芽': '#9b6fd8', '桂城泉': '#1fa5a5', 'セラス': '#e2504a' };
+function showResult() {
+  if ($('resultScreen').classList.contains('active')) return;
+  const s = starsOf(song), stars = s.filter(v => g.love >= v).length;
+  $('resultTitle').textContent = g.love >= s[0] ? 'LIVE CLEAR!' : 'LIVE FAILED...';
+  $('resultStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  $('resultLove').textContent = g.love >= 1e18 ? g.love.toExponential(3) : Math.floor(g.love).toLocaleString();
+  const st = g.stats;
+  $('resultTable').innerHTML = [
+    ['回収回数', st.collects], ['最大回収LOVE', fmt(st.maxCollect)], ['最高ランク', st.maxRank], ['スキル使用', st.skills],
+    ['スペシャルアピール', g.saUsed ? '使用' : '未使用'], ['特性発動', st.traits], ['イミテーション発動', st.imitations], ['最終ボルテージLv.', g.voltLv],
+    ['ビートハート回数', st.beats], ['あふれたハート', fmt(st.overflow)], ['消滅ハート', fmt(st.expired)], ['LOVE上限到達', st.capped], ['メンタルダウン', st.mentalDowns],
+  ].map(([k, v]) => `<tr><td class="muted">${k}</td><td><b>${v}</b></td></tr>`).join('');
+  renderReportGrid();
+  show('resultScreen');
+  drawReportGraph($('rpGraph'));
+}
+// 編成順のカードとライブ中のカード（g.cards の先頭から同じ順に並ぶ）を対応づけて使用回数を出す
+function renderReportGrid() {
+  let k = 0;
+  const next = id => CARD_DB[id] ? g.cards[k++] : null;
+  const cardHtml = (id, label) => {
+    const c = next(id), d = CARD_DB[id];
+    if (!d) return `<div class="rpCard empty"><span class="lb">${label}</span></div>`;
+    return `<div class="rpCard" title="${esc(d.name)}">${img(d.image)}<span class="lb">${label}</span><span class="cost">${d.cost}</span><span class="cnt">${c?.uses ?? 0}回</span></div>`;
+  };
+  const blocks = Object.entries(deck.members).map(([m, ids]) => {
+    const tags = [m === song.center ? 'センター' : '', song.singers.includes(m) ? '歌唱' : ''].filter(Boolean).join('・');
+    return `<div class="rpMem" style="--mc:${MEMBER_COLOR[m] || '#888'}"><div class="nm">${esc(shortName(m))}${tags ? `<small>${tags}</small>` : ''}</div>
+      <div class="cards">${ids.map((id, i) => cardHtml(id, i === 0 ? 'MAIN' : 'SIDE')).join('')}</div></div>`;
+  });
+  if (deck.free.length) blocks.push(`<div class="rpMem free" style="--mc:#9a92a8"><div class="nm">フリー枠</div><div class="cards">${deck.free.map(id => cardHtml(id, 'FREE')).join('')}</div></div>`);
+  const tokens = g.cards.slice(k).reduce((sum, c) => sum + c.uses, 0);
+  $('rpGrid').innerHTML = blocks.join('');
+  $('rpTokens').textContent = tokens ? `生成カードの使用：計${tokens}回` : '';
+}
+// ムード推移（白）・LOVE推移（ピンク）・SA使用（黄）・スキル使用（下端の目盛り）
+function drawReportGraph(canvas) {
+  const f = fitCanvas(canvas); if (!f) return;
+  const x = canvas.getContext('2d'), { W, H } = f, D = song.duration, X = t => t / D * W, Y = m => H / 2 - m / 100 * (H / 2 - 10);
+  x.fillStyle = '#2a1838'; x.fillRect(0, 0, W, H);
+  for (const s of song.sections) if (s.fever) { x.fillStyle = '#ffd23f22'; x.fillRect(X(s.start), 0, X(s.end) - X(s.start), H); }
+  x.strokeStyle = '#ffffff33'; x.setLineDash([4, 4]); x.beginPath(); x.moveTo(0, H / 2); x.lineTo(W, H / 2); x.stroke(); x.setLineDash([]);
+  x.strokeStyle = '#ff3fd0'; x.lineWidth = 2; for (const s of song.sections.slice(1)) { x.beginPath(); x.moveTo(X(s.start), 0); x.lineTo(X(s.start), H); x.stroke(); }
+  x.strokeStyle = '#ffffffcc'; x.beginPath();
+  for (let px = 0; px <= W; px += 2) { const y = Y(g.baseMoodAt(px / W * D)); px === 0 ? x.moveTo(0, y) : x.lineTo(px, y); }
+  x.stroke();
+ x.lineWidth = 1;
+  const curve = [...g.stats.loveCurve, [D, g.love]], max = Math.max(1, g.love);
+  x.strokeStyle = '#ff7a9a'; x.beginPath();
+  curve.forEach(([t, v], i) => { const px = X(t), py = H - 6 - v / max * (H - 12); i ? x.lineTo(px, py) : x.moveTo(px, py); });
+  x.stroke(); x.lineWidth = 1;
+  x.fillStyle = '#ffb347'; for (const e of rpEvents) if (e.type === 'play') x.fillRect(X(e.time) - 0.5, H - 8, 1.5, 8);
+  x.font = 'bold 10px sans-serif'; x.textAlign = 'center';
+  for (const e of rpEvents) if (e.type === 'sa') { x.fillStyle = '#ffd23f'; x.fillRect(X(e.time) - 1, 0, 2, H); x.fillText('SP', X(e.time), 10); }
+}
+$('btnRetry').onclick = startLive;
+$('btnBack').onclick = () => { show('deckScreen'); renderDeck(); };
+
+if (!HAS_DATA) {
+  $('dataNotice').innerHTML = `<div class="notice">カードデータが読み込めません。<code>DataSource/cards.json</code>・<code>songs.json</code> を置いて、
+    PowerShell で <code>powershell -ExecutionPolicy Bypass -File tools\\build-data.ps1</code> を実行してください（DataSource/cards.js・songs.js が生成されます）。</div>`;
+  $('btnStart').disabled = true;
+} else renderAll();
