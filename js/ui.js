@@ -130,16 +130,40 @@ function traitText(x) {
 }
 const marks = (part) => (part?.unparsed?.length ? '<span class="warn" title="自動解釈できない部分あり">⚠</span>' : '') + (part?.est ? '<span class="est" title="推定値">≈</span>' : '');
 const cardMarks = d => marks(d.skill) + (d.traitUnparsed?.length ? '<span class="warn" title="特性に未対応部分あり">⚠</span>' : '');
+function generatedTokenIds(d) {
+  const ids = new Set();
+  const walk = effects => {
+    for (const e of effects || []) {
+      if (e.t === 'dress' && e.card) ids.add(e.card);
+      walk(e.then); walk(e.else); walk(e.effects);
+    }
+  };
+  walk(d.skill?.effects); walk(d.sa?.effects);
+  for (const trait of d.traits || []) walk(trait.effects);
+  return (d.tokens || []).filter(id => ids.has(id));
+}
 function cardDetail(d) {
   const un = list => list?.length ? `<div class="warn">未対応：${list.map(esc).join(' ／ ')}</div>` : '';
+  const tokens = generatedTokenIds(d).map(id => CARD_DB[id]).filter(Boolean);
   return `<div class="orig">スキル[AP${d.cost}] ${esc(d.skill.name)}：${esc(d.skill.text)}</div>
     <div class="parsed">→ ${effsText(d.skill.effects)} ${marks(d.skill)}</div>${un(d.skill.unparsed)}
     ${d.sa ? `<div class="orig" style="color:var(--yellow)">SA[AP${d.sa.cost}] ${esc(d.sa.name)}：${esc(d.sa.text)}</div>
     <div class="parsed">→ ${effsText(d.sa.effects)} ${marks(d.sa)}</div>${un(d.sa.unparsed)}` : ''}
     ${d.traitText ? `<div class="orig">特性 ${esc(d.traitName)}：${esc(d.traitText)}</div>
-    <div class="parsed">→ ${d.traits.length ? d.traits.map(traitText).join('／') : '（なし）'}</div>${un(d.traitUnparsed)}` : ''}`;
+    <div class="parsed">→ ${d.traits.length ? d.traits.map(traitText).join('／') : '（なし）'}</div>${un(d.traitUnparsed)}` : ''}
+    ${tokens.length ? `<div class="tokenLinks"><b>生成カードの効果：</b>${tokens.map(t => `<button type="button" class="tokenLink" data-token-id="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}`;
 }
 const img = (src, cls = '') => src ? `<img src="${esc(src)}" loading="lazy" alt="" class="${cls}" referrerpolicy="no-referrer">` : '';
+document.addEventListener('click', e => {
+  const button = e.target.closest('[data-token-id]');
+  if (!button) return;
+  const d = CARD_DB[button.dataset.tokenId];
+  if (!d) return;
+  $('tokenDialogContent').innerHTML = `<h3 id="tokenDialogTitle">${esc(d.name)}（生成カード・アクセサリー）</h3><div>消費AP ${d.cost}</div>${cardDetail(d)}`;
+  $('tokenDialog').showModal();
+});
+$('tokenDialogClose').onclick = () => $('tokenDialog').close();
+$('tokenDialog').onclick = e => { if (e.target === $('tokenDialog')) $('tokenDialog').close(); };
 
 /* ---------------- 楽曲選択 ---------------- */
 let song = SONGS.find(s => s.id === localStorage.getItem('hs4_song')) || SONGS[0] || null;

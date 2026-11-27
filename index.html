@@ -75,6 +75,12 @@
   .pickDetail .pdTop { display:flex; gap:10px; margin-bottom:8px; }
   .pickDetail .pdTop img { width:110px; aspect-ratio:3/4; object-fit:cover; object-position:top; border-radius:6px; flex:none; background:#0003; }
   .pickDetail .pdTop button { margin-top:6px; }
+  .tokenLinks { margin-top:8px; }
+  .tokenLink { margin:4px; padding:4px 8px; background:#49356b; }
+  .tokenDialog { width:min(560px,92vw); max-height:85dvh; border:1px solid #8a5a2a; border-radius:12px; background:var(--panel); color:var(--text); padding:14px; }
+  .tokenDialog::backdrop { background:#000a; }
+  .tokenDialog h3 { margin:0 0 6px; }
+  .tokenDialogContent { max-height:calc(85dvh - 70px); overflow:auto; margin-bottom:10px; font-size:12px; line-height:1.5; }
 
   /* ライブ（本家風の縦画面。PCでは中央に縦長で表示） */
   #liveScreen.active { display:flex; }
@@ -249,6 +255,10 @@
 </section>
 
 <div class="picker" id="picker"><div class="box" id="pickerBox"></div></div>
+<dialog class="tokenDialog" id="tokenDialog" aria-labelledby="tokenDialogTitle">
+  <div class="tokenDialogContent" id="tokenDialogContent"></div>
+  <button id="tokenDialogClose">閉じる</button>
+</dialog>
 
 <section id="liveScreen" class="screen">
   <div class="lvTop">
