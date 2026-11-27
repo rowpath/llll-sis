@@ -116,6 +116,7 @@ function traitText(x) {
     case 'encore': return '使用後山札へ';
     case 'costGrow': return `使うたび消費AP${x.n > 0 ? '+' : ''}${x.n}${x.max ? `（最大${x.max}）` : ''}`;
     case 'costCond': return `${c}消費AP${x.n}`;
+    case 'costMental': return `残りメンタルに応じて消費AP${x.n > 0 ? '+' : ''}${x.n}（200%で最大）`;
     case 'costPerHand': return `${c}手札の${x.kinds ? 'メイン効果' + kindsJp(x.kinds) + 'の' : whoText(x.who)}カード1枚につき消費AP${x.n}`;
     case 'chainMain': return `メイン効果${kindsJp(x.kinds)}のスキル使用後ドロー率${x.strong ? '大' : ''}UP`;
     case 'noDraw': return x.after ? `${whoText(x.after)}スキル使用後のみドロー` : 'ドローされない';

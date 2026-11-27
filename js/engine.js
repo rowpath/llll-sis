@@ -523,6 +523,10 @@ class Live {
   }
   costOf(card) {
     let cost = card.def.cost + this.modSum('cost') + card.costAdj + card.costSec + card.costGrow;
+    for (const t of traitsOf(card, 'costMental')) {
+      const mentalPct = this.mentalMax ? this.mental / this.mentalMax * 100 : 0;
+      cost += t.n * Math.min(1, Math.max(0, mentalPct / 200));
+    }
     for (const t of traitsOf(card, 'costCond')) if (this.evalCond(t.cond, { card })) cost += t.n;
     for (const t of traitsOf(card, 'costPerHand')) {
       if (t.cond && !this.evalCond(t.cond, { card })) continue;

@@ -359,6 +359,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-data.ps1
 | 初期手札に加わる確率が大幅に増加 | 初期手札優先 |
 | ドローされない、〜のスキル使用後以外ドローされない | ドロー制限 |
 | 〜の間／〜のとき、（手札のこのスキルの）消費AP-N | 条件付きコスト減 |
+| 残りメンタルが多いほどスキルの消費APがダウン（最大-N） | メンタル比でコストを線形に減少（メンタル200%で最大減少） |
 | 手札にある〜のスキル1枚につき消費AP-N | 手札枚数でコスト減 |
 | 使用する度に消費APが低下する | 使うたびコスト −1 **【仮】**（減少量の記載なし） |
 | メイン効果が〇〇のスキルを使用したとき、ドローされる確率が増加 | 直前に使ったカードのメイン効果でチェイン |
@@ -411,7 +412,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-data.ps1
 
 条件オブジェクト：`{k:'mood', side:'happy'|'mellow'|'either'|'zero', min}`、`{k:'mental', op, pct}`（op：`>=` `<=` `<` `zero`）、`{k:'volt', op, lv}`、`{k:'deck', op, n}`、`{k:'attract', op, pct}`、`{k:'section', n}`、`{k:'sectionRange', a, b}`、`{k:'sectionUpTo', n}`、`{k:'sectionFrom', n}`、`{k:'fever'}`、`{k:'lastSection'}`、`{k:'and', list}`、`{k:'not', c}`、`{k:'true'}`
 
-特性：`{ t: 種類, cond?, effects?, ... }`。種類は `onDraw` `overSection` `handOut` `onShuffle` `heartCollect`(n) `onMemberPlay`(who) `onSelfPlay`(max) `whileInHand` `limit`(n) `encore`(to) `costGrow`(n, max) `costCond`(cond, n) `costPerHand`(who, n) `noDraw`(after / allow) `chain`(who, strong) `favorite`(cond, strong) `favoriteStart` `center` `bonus`。
+特性：`{ t: 種類, cond?, effects?, ... }`。種類は `onDraw` `overSection` `handOut` `onShuffle` `heartCollect`(n) `onMemberPlay`(who) `onSelfPlay`(max) `whileInHand` `limit`(n) `encore`(to) `costGrow`(n, max) `costMental`(n) `costCond`(cond, n) `costPerHand`(who, n) `noDraw`(after / allow) `chain`(who, strong) `favorite`(cond, strong) `favoriteStart` `center` `bonus`。
 
 ---
 
