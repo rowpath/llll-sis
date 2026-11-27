@@ -309,7 +309,8 @@ function renderReport() {
 function renderAll() { renderSongSelect(); renderSongInfo(); renderDeck(); renderReport(); }
 
 /* ---------------- ライブ ---------------- */
-let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], flash = 0, handSig = '';
+const HEART_DISPLAY_LIMIT = 30;
+let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], heartBirths = new WeakMap(), heartPositions = new WeakMap(), visibleHearts = [], heartFades = [], heartSpawns = [], heartBursts = [], flash = 0, handSig = '';
 let prevAuto = { c: false, s: false, w: false, ...JSON.parse(localStorage.getItem('hs4_auto') || '{}') };
 let waiting = false, waitAfterUse = false, lastPlayable = new Set(), rpEvents = [];
 let bornCards = new Set();
@@ -324,6 +325,7 @@ function deckEntries() {
 function startLive() {
   saveDeck();
   g = new Live({ song, deck: deckEntries(), cardDb: CARD_DB });
+  heartBirths = new WeakMap(); heartPositions = new WeakMap(); visibleHearts = []; heartFades = []; heartSpawns = []; heartBursts = [];
   g.autoCollect = prevAuto.c; g.autoSkill = prevAuto.s; g.autoWait = prevAuto.w;
   rpEvents = [];
   paused = true; selCard = -1; popups = []; handSig = ''; waiting = false; waitAfterUse = false; lastPlayable = new Set(); drag = null; bornCards.clear();
@@ -577,7 +579,29 @@ function showUsing(c) {
 }
 function drainEvents() {
   for (const e of g.uiEvents) {
-    if (e.type === 'collect') { if (e.reason !== 'end') popups.push({ text: `${e.rank.name}  +${fmt(e.gain)}`, color: e.rank.color, t: 0 }); flash = 0.25; }
+    if (e.type === 'heartsAdded') {
+      const incoming = e.hearts.slice(-HEART_DISPLAY_LIMIT);
+      for (const heart of incoming) heartBirths.set(heart, { t: 0 });
+      const overflow = Math.max(0, visibleHearts.length + incoming.length - HEART_DISPLAY_LIMIT);
+      for (const heart of visibleHearts.splice(0, overflow)) heartFades.push({ heart, t: 0 });
+      visibleHearts.push(...incoming);
+      heartFades = heartFades.slice(-HEART_DISPLAY_LIMIT);
+      heartSpawns.push({ t: 0, n: e.n, color: g.rank.color });
+      heartSpawns = heartSpawns.slice(-4);
+    }
+    if (e.type === 'collect') {
+      if (e.reason !== 'end') {
+        popups.push({ text: `${e.rank.name}  +${fmt(e.gain)}`, color: e.rank.color, t: 0 });
+        if (visibleHearts.length) {
+          const hearts = visibleHearts.map(heart => heartPositions.get(heart) || heart);
+          heartBursts.push({ hearts, color: e.rank.color, rank: e.rank, t: 0 });
+        }
+        visibleHearts = [];
+        heartFades = [];
+        heartBursts = heartBursts.slice(-3);
+      }
+      flash = 0.25;
+    }
     if (e.type === 'overflow') popups.push({ text: `OVERFLOW ${e.n}`, color: '#aaa', t: 0 });
     if (e.type === 'sa') { popups.push({ text: `★ ${e.name} ★`, color: '#ffd23f', t: 0 }); showUsing(e.card || g.centerCard); rpEvents.push({ type: 'sa', time: e.time }); }
     if (e.type === 'play') { showUsing(e.card); rpEvents.push({ type: 'play', time: e.time }); }
@@ -668,10 +692,15 @@ function fitCanvas(c) {
   return { W: w, H: h };
 }
 const cv = $('stage'), ctx = cv.getContext('2d');
+function heartSizeScale(rank) { return 3 * (1 + Math.max(0, RANKS.indexOf(rank)) * 0.35); }
 function heartPath(x, y, s) {
   ctx.beginPath(); ctx.moveTo(x, y + s * 0.35);
   ctx.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.5, y - s * 1.1, x, y - s * 0.45);
   ctx.bezierCurveTo(x + s * 0.5, y - s * 1.1, x + s, y - s * 0.4, x, y + s * 0.35); ctx.closePath();
+}
+function outlinedText(text, x, y, color, width = 3) {
+  ctx.lineJoin = 'round'; ctx.lineWidth = width; ctx.strokeStyle = '#160b26'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = color; ctx.fillText(text, x, y);
 }
 function drawStage(dt) {
   const f = fitCanvas(cv); if (!f) return;
@@ -679,25 +708,91 @@ function drawStage(dt) {
   ctx.clearRect(0, 0, W, H);
   if (g.fever) { ctx.fillStyle = `rgba(255,95,200,${0.10 + 0.05 * Math.sin(g.time * 6)})`; ctx.fillRect(0, 0, W, H); }
   if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt); }
-  for (const h of g.hearts.slice(-300)) {
+  for (const spawn of heartSpawns) {
+    drawHeartSpawn(spawn, W, H);
+    spawn.t += dt;
+  }
+  heartSpawns = heartSpawns.filter(spawn => spawn.t < 0.3);
+  visibleHearts = visibleHearts.filter(h => g.time - h.born < CONFIG.heartLife);
+  for (const fade of heartFades) {
+    const progress = Math.min(1, fade.t / 0.2), h = fade.heart;
+    const position = heartPositions.get(h) || h;
+    const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * (1 - progress * 0.45);
+    ctx.globalAlpha = 0.55 * (1 - progress); ctx.shadowColor = r.color; ctx.shadowBlur = 12 * (1 - progress);
+    heartPath(position.x * W, position.y * H, size); ctx.fillStyle = r.color; ctx.fill();
+    ctx.shadowBlur = 0; ctx.lineWidth = 1; ctx.strokeStyle = '#fff9'; ctx.stroke();
+    fade.t += dt;
+  }
+  heartFades = heartFades.filter(fade => fade.t < 0.2);
+  for (const h of visibleHearts) {
     const age = g.time - h.born, left = CONFIG.heartLife - age;
     if (left < 2 && Math.floor(age * 8) % 2 === 0) continue;
-    ctx.fillStyle = r.color; ctx.globalAlpha = 0.9;
-    heartPath(h.x * W, h.y * H + Math.sin(g.time * 2 + h.ph) * 4, 11); ctx.fill();
+    const birth = heartBirths.get(h);
+    let x = h.x * W, y = h.y * H + Math.sin(g.time * 2 + h.ph) * 4;
+    let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r), alpha = 0.55, glow = 12;
+    if (birth) {
+      birth.t += dt;
+      const p = Math.min(1, birth.t / 0.3), ease = 1 - (1 - p) ** 3;
+      const angle = h.ph, cx = W * (0.5 + Math.cos(angle) * 0.035), cy = H * (0.88 + Math.sin(angle) * 0.035);
+      x = cx + (h.x * W - cx) * ease;
+      y = cy + (h.y * H - cy) * ease;
+      size *= 0.45 + 0.55 * Math.min(1, p * 2) + Math.sin(p * Math.PI) * 0.3;
+      alpha *= Math.min(1, p * 4);
+      glow += (1 - p) * 18;
+      if (p === 1) heartBirths.delete(h);
+    }
+    heartPositions.set(h, { x: x / W, y: y / H, ph: h.ph });
+    ctx.fillStyle = r.color; ctx.globalAlpha = alpha; ctx.shadowColor = r.color; ctx.shadowBlur = glow;
+    heartPath(x, y, size); ctx.fill();
+    ctx.shadowBlur = 0; ctx.lineWidth = 1; ctx.strokeStyle = '#fff9'; ctx.stroke();
   }
-  ctx.globalAlpha = 1; ctx.textAlign = 'center';
-  ctx.font = 'bold 30px sans-serif'; ctx.fillStyle = r.color; ctx.fillText(g.hearts.length ? r.name : '', W / 2, 54);
-  ctx.font = '11px sans-serif'; ctx.fillStyle = '#ddd';
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  for (const burst of heartBursts) {
+    drawHeartBurst(burst, W, H);
+    burst.t += dt;
+  }
+  heartBursts = heartBursts.filter(burst => burst.t < 0.45);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 30px sans-serif'; outlinedText(g.hearts.length ? r.name : '', W / 2, 54, r.color, 5);
+  ctx.font = '11px sans-serif';
   const next = RANKS[RANKS.indexOf(r) + 1];
-  ctx.fillText(`ハート ${fmt(g.hearts.length)} × VOLT ${g.effVolt} = ${fmt(g.rankValue)}${next ? `（次 ${next.name}: ${next.min}）` : ''}`, W / 2, 72);
-  ctx.fillText('タップでハート一括回収', W / 2, H - 8);
-  if (g.mentalDown) { ctx.font = 'bold 34px sans-serif'; ctx.fillStyle = '#aaa'; ctx.fillText('MENTAL DOWN', W / 2, H / 2); }
+  outlinedText(`ハート ${fmt(g.hearts.length)} × VOLT ${g.effVolt} = ${fmt(g.rankValue)}${next ? `（次 ${next.name}: ${next.min}）` : ''}`, W / 2, 72, '#fff', 3);
+  if (g.mentalDown) { ctx.font = 'bold 34px sans-serif'; outlinedText('MENTAL DOWN', W / 2, H / 2, '#aaa', 5); }
   popups = popups.filter(p => (p.t += dt) < 1.4).slice(-6);
   popups.forEach((p, i) => {
-    ctx.globalAlpha = 1 - p.t / 1.4; ctx.font = 'bold 18px sans-serif'; ctx.fillStyle = p.color;
-    ctx.fillText(p.text, W / 2, H / 2 + 40 - p.t * 60 - i * 26);
+    ctx.globalAlpha = 1 - p.t / 1.4; ctx.font = 'bold 18px sans-serif';
+    outlinedText(p.text, W / 2, H / 2 + 40 - p.t * 60 - i * 26, p.color, 4);
   });
   ctx.globalAlpha = 1;
+}
+function drawHeartBurst(burst, W, H) {
+  const progress = Math.min(1, burst.t / 0.45);
+  const ease = 1 - (1 - progress) ** 3;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const alpha = 0.55 * (1 - progress) ** 1.2;
+  for (let i = 0; i < burst.hearts.length; i++) {
+    const h = burst.hearts[i], x0 = h.x * W, y0 = h.y * H;
+    const x = x0 + (W / 2 - x0) * ease;
+    const y = y0 + (-H * 0.08 - y0) * ease;
+    const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(burst.rank) * (1 - progress * 0.4);
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = burst.color; ctx.shadowBlur = 14 * alpha;
+    heartPath(x, y, size); ctx.fillStyle = burst.color; ctx.fill();
+    ctx.globalAlpha = alpha * 0.85; ctx.lineWidth = 1; ctx.strokeStyle = '#fff'; ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawHeartSpawn(spawn, W, H) {
+  const progress = Math.min(1, spawn.t / 0.3);
+  const radius = 8 + progress * Math.min(W, H) * (0.22 + Math.min(0.18, Math.log10(spawn.n + 1) * 0.08));
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = (1 - progress) * 0.45;
+  ctx.shadowColor = spawn.color; ctx.shadowBlur = 18;
+  ctx.beginPath(); ctx.arc(W / 2, H * 0.88, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 + (1 - progress) * 3; ctx.stroke();
+  ctx.restore();
 }
 /* ライブアナライザ（ムード・セクション・現在位置） */
 const av = $('analyzer');

@@ -354,7 +354,12 @@ class Live {
     const space = Math.max(0, this.heartCap - this.hearts.length);
     const add = Math.min(n, space);
     const cap = Math.min(add, 3000); // 描画用の座標は3000個まで
-    for (let i = 0; i < add; i++) this.hearts.push(i < cap ? { born: this.time, x: 0.06 + this.rng() * 0.88, y: 0.12 + this.rng() * 0.76, ph: this.rng() * 6.28 } : { born: this.time, x: 0.5, y: 0.5, ph: 0 });
+    const visualHearts = [];
+    for (let i = 0; i < add; i++) {
+      const heart = i < cap ? { born: this.time, x: 0.06 + this.rng() * 0.88, y: 0.12 + this.rng() * 0.76, ph: this.rng() * 6.28 } : { born: this.time, x: 0.5, y: 0.5, ph: 0 };
+      this.hearts.push(heart);
+      if (i >= add - 300) visualHearts.push(heart);
+    }
     const over = n - add;
     if (over > 0) {
       const raw = over * this.perHeartLove(this.rank) * CONFIG.overflowRate;
@@ -362,11 +367,13 @@ class Live {
       this.stats.overflow += over;
       this.uiEvents.push({ type: 'overflow', n: over });
     }
+    if (add > 0) this.uiEvents.push({ type: 'heartsAdded', n: add, source, hearts: visualHearts });
     this.emit('heartsAdded', { n: add, over, source });
   }
   collect(reason = 'tap') {
     const n = this.hearts.length; if (n === 0) return 0;
     const r = this.rank;
+    const hearts = this.hearts.slice(-300);
     const raw = n * this.perHeartLove(r);
     const cap = loveCapUnits(n, this.attractPct, this.effVolt) * INT_MAX;
     const gain = Math.floor(Math.min(raw, cap));
@@ -376,7 +383,7 @@ class Live {
     this.stats.loveCurve.push([this.time, this.love]);
     if (RANKS.indexOf(r) > RANKS.findIndex(x => x.name === this.stats.maxRank)) this.stats.maxRank = r.name;
     this.expireScope('nextCollect');
-    this.uiEvents.push({ type: 'collect', gain, rank: r, n, reason });
+    this.uiEvents.push({ type: 'collect', gain, rank: r, n, reason, hearts });
     this.emit('collect', { n, gain, rank: r, reason });
     return gain;
   }
