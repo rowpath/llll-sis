@@ -334,7 +334,7 @@ function renderReport() {
 function renderAll() { renderSongSelect(); renderSongInfo(); renderDeck(); renderReport(); }
 
 /* ---------------- ライブ ---------------- */
-const HEART_DISPLAY_LIMIT = 30;
+const HEART_DISPLAY_LIMIT = 30, SKILL_HEART_SPAWN_COUNT = 10;
 let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], heartBirths = new WeakMap(), heartPositions = new WeakMap(), visibleHearts = [], heartFades = [], heartSpawns = [], heartBursts = [], flash = 0, handSig = '';
 let prevAuto = { c: false, s: false, w: false, ...JSON.parse(localStorage.getItem('hs4_auto') || '{}') };
 let waiting = false, waitAfterUse = false, lastPlayable = new Set(), rpEvents = [];
@@ -638,7 +638,13 @@ function showUsing(c) {
 function drainEvents() {
   for (const e of g.uiEvents) {
     if (e.type === 'heartsAdded') {
-      const incoming = e.hearts.slice(-HEART_DISPLAY_LIMIT);
+      let incoming = e.hearts.slice(-HEART_DISPLAY_LIMIT);
+      if (e.source === 'skill') {
+        incoming = incoming.slice(-SKILL_HEART_SPAWN_COUNT);
+        while (incoming.length < SKILL_HEART_SPAWN_COUNT) {
+          incoming.push({ born: g.time, x: 0.06 + Math.random() * 0.88, y: 0.12 + Math.random() * 0.76, ph: Math.random() * 6.28 });
+        }
+      }
       for (const heart of incoming) heartBirths.set(heart, { t: 0 });
       const overflow = Math.max(0, visibleHearts.length + incoming.length - HEART_DISPLAY_LIMIT);
       for (const heart of visibleHearts.splice(0, overflow)) heartFades.push({ heart, t: 0 });
