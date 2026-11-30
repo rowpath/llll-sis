@@ -339,7 +339,13 @@ let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], heartBirths
 let prevAuto = { c: false, s: false, w: false, ...JSON.parse(localStorage.getItem('hs4_auto') || '{}') };
 let waiting = false, waitAfterUse = false, lastPlayable = new Set(), rpEvents = [];
 let bornCards = new Set();
+const handElements = new Map();
 let drag = null;
+let rafId = 0, cdTimer = 0;
+function stopLiveLoop() {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  if (cdTimer) { clearTimeout(cdTimer); cdTimer = 0; }
+}
 function deckEntries() {
   const entries = [];
   let emptySide = 0;
@@ -348,12 +354,14 @@ function deckEntries() {
   return { term: song.term, entries, emptySide, ace: deck.ace };
 }
 function startLive() {
+  stopLiveLoop();
   saveDeck();
   g = new Live({ song, deck: deckEntries(), cardDb: CARD_DB });
   heartBirths = new WeakMap(); heartPositions = new WeakMap(); visibleHearts = []; heartFades = []; heartSpawns = []; heartBursts = [];
   g.autoCollect = prevAuto.c; g.autoSkill = prevAuto.s; g.autoWait = prevAuto.w;
   rpEvents = [];
   paused = true; selCard = -1; popups = []; handSig = ''; waiting = false; waitAfterUse = false; lastPlayable = new Set(); drag = null; bornCards.clear();
+  handElements.clear(); $('hand').replaceChildren();
   $('pauseMenu').classList.remove('show'); $('pileView').classList.remove('show'); $('imitZone').innerHTML = '';
   renderExButtons();
   syncToggles(); show('liveScreen'); renderHand(true); drainEvents();
@@ -362,20 +370,24 @@ function startLive() {
   const steps = ['3', '2', '1', 'START'];
   let si = 0;
   const tick = () => {
+    cdTimer = 0;
     if (si < steps.length) {
       const isStart = steps[si] === 'START';
       cdEl.innerHTML = `<span class="${isStart ? 'start' : 'num'}">${steps[si]}</span>`;
       si++;
-      setTimeout(tick, isStart ? 600 : 700);
+      cdTimer = setTimeout(tick, isStart ? 600 : 700);
     } else {
       cdEl.style.display = 'none'; cdEl.innerHTML = '';
       paused = false;
-      lastTs = performance.now(); requestAnimationFrame(loop);
+      lastTs = performance.now(); rafId = requestAnimationFrame(loop);
     }
   };
   tick();
 }
-function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  for (const target of ['stage', 'analyzer', 'hand']) displaySizes.delete($(target));
+}
 function syncToggles() {
   prevAuto = { c: g.autoCollect, s: g.autoSkill, w: g.autoWait };
   localStorage.setItem('hs4_auto', JSON.stringify(prevAuto));
@@ -423,7 +435,7 @@ function closeMenu() { $('pauseMenu').classList.remove('show'); $('pmDetail').cl
 $('btnMenu').onclick = openMenu;
 $('pmResume').onclick = closeMenu;
 $('pmRetry').onclick = () => { closeMenu(); startLive(); };
-$('pmRetire').onclick = () => { closeMenu(); g.finished = true; show('deckScreen'); renderDeck(); };
+$('pmRetire').onclick = () => { stopLiveLoop(); closeMenu(); g.finished = true; show('deckScreen'); renderDeck(); };
 $('pmDetailBtn').onclick = () => $('pmDetail').classList.toggle('show');
 $('pmCards').onclick = () => openPiles(true);
 function detailHtml() {
@@ -488,13 +500,18 @@ function checkWait() {
 /* 手札（扇形）。タップで選択→もう一度タップか上スワイプで使用 */
 const MOOD_COLOR = { happy: '#ffd23f', mellow: '#4aa3ff', neutral: '#cccccc' };
 const SWIPE_PX = 50;
-const cardHeight = el => el.offsetHeight || parseFloat(el.style.getPropertyValue('--w')) * 1.4 || 120;
+const cardHeight = el => Math.round(parseFloat(el.style.getPropertyValue('--w')) * 1.4) || 120;
 const heldTransform = (el, dy = 0) => `translateY(${dy - cardHeight(el) / 4}px) ${el.dataset.base || 'translateY(0)'}`;
 function renderHand(force) {
-  const sig = g.hand.map(c => c.uid + ':' + g.costOf(c)).join() + '|' + selCard + '|' + g.handLimit + '|' + g.hand.map(c => g.canPlay(c) ? 1 : 0).join('') + Math.round(g.mood / 10);
+  const sig = g.hand.map(c => c.uid + ':' + g.costOf(c)).join() + '|' + selCard + '|' + g.handLimit + '|' + g.hand.map(c => g.canPlay(c) ? 1 : 0).join('') + Math.round(g.mood / 10) + (bornCards.size ? '|' + [...bornCards].join() : '');
   if (drag || (!force && sig === handSig)) return; handSig = sig;
-  const h = $('hand'); h.innerHTML = '';
-  const n = g.hand.length, W = h.clientWidth || 360, pad = 14;
+  const h = $('hand');
+  const n = g.hand.length, W = displaySize(h).width || 360, pad = 14;
+  const active = new Set(g.hand.map(c => c.uid));
+  for (const el of [...h.children]) if (!active.has(el._uid)) {
+    el.remove();
+    if (g.excluded.some(c => c.uid === el._uid)) handElements.delete(el._uid);
+  }
   // 常に「8枚時」のカード幅を基準にし、現在のサイズから約10%小さくした上で、手札全体を3%拡大する。
   const overlap = 0.3175;
   const referenceCardCount = 8;
@@ -502,24 +519,39 @@ function renderHand(force) {
   const step = cw * (1 - overlap);
   const x0 = (W - (cw + step * (n - 1))) / 2;
   g.hand.forEach((c, i) => {
-    const d = c.def, el = document.createElement('div');
+    const d = c.def;
+    let entry = handElements.get(c.uid);
+    if (!entry) {
+      const el = document.createElement('div'); el.className = 'hcard'; el._uid = c.uid;
+      el.innerHTML = `<div class="cost"></div>${img(d.image)}<span class="moodDot" style="background:${MOOD_COLOR[d.mood]}"></span><div class="nm">${esc(d.name)}</div>`;
+      el.addEventListener('animationend', event => {
+        if (event.target === el && event.animationName === 'hcardEnter') el.classList.remove('enter');
+      });
+      bindCardGesture(el, c.uid);
+      entry = { el, cost: el.querySelector('.cost') }; handElements.set(c.uid, entry);
+    }
+    const { el } = entry;
     const off = i - (n - 1) / 2, rot = off * Math.min(4, 18 / Math.max(n, 1)), lift = off * off * 2;
     const cost = g.costOf(c), costCls = cost < d.cost ? ' down' : cost > d.cost ? ' up' : '';
-    el.dataset.base = `translateY(${lift}px) rotate(${rot}deg)`;
     const isBorn = bornCards.has(c.uid);
-    el.className = 'hcard' + (i === selCard ? ' sel' : '') + (g.canPlay(c) ? '' : ' cant') + (g.moodMult(d.mood) > 1.1 ? ' glow' : '') + (i >= g.handLimit ? ' over' : '') + (c.token ? ' token' : '') + (isBorn ? ' enter' : '');
-    if (isBorn) bornCards.delete(c.uid);
-    el.dataset.base = `translateY(${lift}px) rotate(${rot}deg)`;
-    el.style.cssText = `--w:${cw}px;left:${x0 + step * i}px;z-index:${i === selCard ? 50 : i + 1};transform:${el.dataset.base}`;
-    if (i === selCard) el.style.transform = heldTransform(el);
-    if (isBorn) el.style.setProperty('--enter-transform', el.dataset.base);
-    el.title = `${d.name}（消費AP ${cost}）\n${d.skill.text}`;
-    el.innerHTML = `<div class="cost${costCls}">${cost}</div>${img(d.image)}<span class="moodDot" style="background:${MOOD_COLOR[d.mood]}"></span><div class="nm">${esc(d.name)}</div>`;
-    bindCardGesture(el, c.uid);
-    h.appendChild(el);
+    toggleClass(el, 'sel', i === selCard); toggleClass(el, 'drag', false);
+    toggleClass(el, 'cant', !g.canPlay(c)); toggleClass(el, 'glow', g.moodMult(d.mood) > 1.1);
+    toggleClass(el, 'over', i >= g.handLimit); toggleClass(el, 'token', !!c.token);
+    if (isBorn) {
+      if (el.classList.contains('enter')) { el.classList.remove('enter'); void el.offsetWidth; }
+      el.classList.add('enter'); bornCards.delete(c.uid);
+    }
+    setDomValue(el.dataset, 'base', `translateY(${lift}px) rotate(${rot}deg)`);
+    setStyle(el, '--w', `${cw}px`); setStyle(el, 'left', `${x0 + step * i}px`);
+    setStyle(el, 'z-index', String(i === selCard ? 50 : i + 1));
+    setStyle(el, 'transform', i === selCard ? heldTransform(el) : el.dataset.base);
+    if (isBorn || el.classList.contains('enter')) setStyle(el, '--enter-transform', el.dataset.base);
+    setDomValue(el, 'title', `${d.name}（消費AP ${cost}）\n${d.skill.text}`);
+    setDomValue(entry.cost, 'className', 'cost' + costCls); setDomValue(entry.cost, 'textContent', String(cost));
+    if (h.children[i] !== el) h.insertBefore(el, h.children[i] || null);
   });
   const sc = g.hand[selCard];
-  $('selInfo').innerHTML = sc ? `<b>${esc(sc.def.name)}</b>［AP${g.costOf(sc)}］ ${effsText(sc.def.skill.effects)}` : '<span class="muted">タップで選択・もう一度タップか上にスワイプで使用</span>';
+  setHtml($('selInfo'), sc ? `<b>${esc(sc.def.name)}</b>［AP${g.costOf(sc)}］ ${effsText(sc.def.skill.effects)}` : '<span class="muted">タップで選択・もう一度タップか上にスワイプで使用</span>');
 }
 function useCard(uid) {
   const i = g.hand.findIndex(c => c.uid === uid);
@@ -533,7 +565,7 @@ function bindCardGesture(el, uid) {
     if (paused || g.finished) return;
     const i = g.hand.findIndex(c => c.uid === uid);
     if (i < 0) return;
-    drag = { uid, el, x: e.clientX, y: e.clientY, dy: 0, moved: false, pointerId: e.pointerId, selBefore: selCard };
+    drag = { uid, el, x: e.clientX, y: e.clientY, dy: 0, moved: false, pointerId: e.pointerId, selBeforeUid: g.hand[selCard]?.uid ?? null };
     selCard = i;
     try { el.setPointerCapture(e.pointerId); } catch { /* 合成イベントなど */ }
     el.classList.add('drag');
@@ -547,8 +579,8 @@ function bindCardGesture(el, uid) {
     const hand = $('hand');
     const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.hcard');
     if (target?.parentElement === hand) {
-      const i = [...hand.children].indexOf(target);
-      if (i >= 0 && g.hand[i]?.uid !== drag.uid) updateHeldCard(i);
+      const i = g.hand.findIndex(c => c.uid === target._uid);
+      if (i >= 0 && g.hand[i].uid !== drag.uid) updateHeldCard(i);
     }
 
     const cardH = cardHeight(drag.el);
@@ -556,21 +588,22 @@ function bindCardGesture(el, uid) {
     drag.dy = dy;
     const liftDy = Math.max(maxLift, Math.min(0, dy));
     if (selCard >= 0) {
-      const held = $('hand').children[selCard];
+      const held = [...hand.children].find(card => card._uid === drag.uid);
       if (held) held.style.transform = heldTransform(held, liftDy);
     }
   };
   el.onpointerup = e => {
     if (!drag || drag.pointerId !== e.pointerId) return;
-    const { uid: heldUid, moved, dy, selBefore } = drag;
+    const { uid: heldUid, moved, dy, selBeforeUid } = drag;
     drag = null;
     if (!paused && !g.finished) {
       const i = g.hand.findIndex(c => c.uid === heldUid);
-      if (dy < -SWIPE_PX) useCard(heldUid);
-      else if (!moved && i >= 0) {
-        if (selBefore === i) useCard(heldUid);
+      if (i < 0) selCard = -1;
+      else if (dy < -SWIPE_PX) useCard(heldUid);
+      else if (!moved) {
+        if (selBeforeUid === heldUid) useCard(heldUid);
         else selCard = i;
-      }
+      } else selCard = i;
     }
     renderHand(true);
   };
@@ -578,19 +611,19 @@ function bindCardGesture(el, uid) {
 }
 
 function updateHeldCard(i) {
-  if (i < 0) return;
+  const c = g.hand[i]; if (!c) return;
   selCard = i;
-  if (drag) drag.uid = g.hand[i].uid;
+  if (drag) drag.uid = c.uid;
   const cards = $('hand').children;
   for (let j = 0; j < cards.length; j++) {
     const el = cards[j], base = el.dataset.base || 'translateY(0)';
-    el.classList.toggle('sel', j === i);
-    el.classList.toggle('drag', j === i && !!drag);
-    el.style.zIndex = j === i ? 50 : String(j + 1);
-    el.style.transform = j === i ? heldTransform(el) : base;
+    const selected = el._uid === c.uid;
+    el.classList.toggle('sel', selected);
+    el.classList.toggle('drag', selected && !!drag);
+    el.style.zIndex = selected ? 50 : String(j + 1);
+    el.style.transform = selected ? heldTransform(el) : base;
   }
-  const c = g.hand[i];
-  if (c) $('selInfo').innerHTML = `<b>${esc(c.def.name)}</b>［AP${g.costOf(c)}］ ${effsText(c.def.skill.effects)}`;
+  setHtml($('selInfo'), `<b>${esc(c.def.name)}</b>［AP${g.costOf(c)}］ ${effsText(c.def.skill.effects)}`);
 }
 function renderImitations() {
   const html = g.stageZone.map(s => `<div class="imit" title="${esc(s.card.def.name)}">${img(s.card.def.image)}${CAT_JP[s.p.absorb]}<br>${fmt(s.absorbed)}/${s.p.cond.amount ?? '-'}</div>`).join('');
@@ -635,13 +668,17 @@ function drainEvents() {
     if (e.type === 'mentalDown') popups.push({ text: 'MENTAL DOWN', color: '#999', t: 0 });
     if (e.type === 'section') popups.push({ text: e.fever ? `FEVER! ${e.name}` : e.name, color: e.fever ? '#ff5fc8' : '#fff', t: 0 });
     if (e.type === 'log') $('log').textContent = e.msg;
-    if (e.type === 'finish') setTimeout(showResult, 500);
+    if (e.type === 'finish') {
+      const finishedLive = g;
+      setTimeout(() => { if (g === finishedLive && $('liveScreen').classList.contains('active')) showResult(); }, 500);
+    }
     if (e.type === 'draw') bornCards.add(e.card.uid);
   }
   g.uiEvents = [];
 }
 function loop(ts) {
-  if (!g || !$('liveScreen').classList.contains('active')) return;
+  rafId = 0;
+  if (!g || !$('liveScreen').classList.contains('active')) { stopLiveLoop(); return; }
   const dt = Math.min(0.1, (ts - lastTs) / 1000); lastTs = ts;
   if (!paused && !waiting && !g.finished) {
     const before = g.hand.map(c => c.uid).join();
@@ -655,29 +692,39 @@ function loop(ts) {
     drainEvents();
   }
   if (!paused && !g.finished) checkWait();
-  $('waitBand').classList.toggle('show', waiting && !paused);
-  renderHand(); renderImitations(); drawStage(dt); drawAnalyzerTo(av); updateHud();
-  if (!g.finished) requestAnimationFrame(loop);
+  drawStage(dt); drawAnalyzerTo(av);
+  if ($('waitBand').classList.contains('show') !== (waiting && !paused)) $('waitBand').classList.toggle('show', waiting && !paused);
+  renderHand(); renderImitations(); updateHud();
+  if (!g.finished) rafId = requestAnimationFrame(loop);
+  else stopLiveLoop();
 }
 function updateHud() {
-  $('sectionName').textContent = g.section.name + (g.fever ? '（FEVER）' : '');
-  const m = g.mood; $('moodVal').textContent = (m >= 0 ? 'ハッピー ' : 'メロウ ') + Math.round(Math.abs(m)) + (g.modSum('mood') ? '（補正あり）' : '');
-  $('moodVal').className = m >= 0 ? 'mood-h' : 'mood-m';
-  const lh = loveHtml(g.love); if ($('love').innerHTML !== lh) $('love').innerHTML = lh;
+  setDomValue($('sectionName'), 'textContent', g.section.name + (g.fever ? '（FEVER）' : ''));
+  const m = g.mood; setDomValue($('moodVal'), 'textContent', (m >= 0 ? 'ハッピー ' : 'メロウ ') + Math.round(Math.abs(m)) + (g.modSum('mood') ? '（補正あり）' : ''));
+  setDomValue($('moodVal'), 'className', m >= 0 ? 'mood-h' : 'mood-m');
+  setHtml($('love'), loveHtml(g.love));
   const s = starsOf(song);
-  $('starFill').style.width = starProgress(g.love, s) * 100 + '%';
-  $('starBar').querySelectorAll('i').forEach((el, i) => el.classList.toggle('got', g.love >= s[i]));
-  $('heartNum').textContent = fmt(g.hearts.length); $('heartCapTxt').textContent = fmt(g.heartCap);
-  $('attractTxt').textContent = fmt(g.attractPct);
+  setStyle($('starFill'), 'width', (starProgress(g.love, s) * 100).toFixed(1) + '%');
+  starIcons.forEach((el, i) => toggleClass(el, 'got', g.love >= s[i]));
+  setDomValue($('heartNum'), 'textContent', fmt(g.hearts.length)); setDomValue($('heartCapTxt'), 'textContent', fmt(g.heartCap));
+  setDomValue($('attractTxt'), 'textContent', fmt(g.attractPct));
   hudDials($('voltDial'), $('mentalDial'), $('apDial'));
   const c = g.centerCard, sa = c?.def.sa;
   const saHtml = sa ? `${img(c.def.image)}<span>SA AP${sa.cost}${g.saUsed ? ' 使用済' : ''}</span>` : '<span>SAなし</span>';
   if ($('btnSA').dataset.sig !== saHtml) { $('btnSA').innerHTML = saHtml; $('btnSA').dataset.sig = saHtml; $('btnSA').title = sa ? `${sa.name}：${sa.text}` : 'センターのメインカード未編成'; }
-  $('btnSA').disabled = !g.canSA();
-  for (const b of $('exZone').children) { b.disabled = !g.canEx(b._card); b.classList.toggle('used', b._card.exUsed); }
-  $('deckCount').textContent = g.deckCards().length;
-  $('discardCount').textContent = String(g.discard.length).padStart(2, '0');
-  $('drawCount').textContent = String(g.drawPile.length).padStart(2, '0');
+  setDomValue($('btnSA'), 'disabled', !g.canSA());
+  for (const b of $('exZone').children) { setDomValue(b, 'disabled', !g.canEx(b._card)); toggleClass(b, 'used', !!b._card.exUsed); }
+  setDomValue($('deckCount'), 'textContent', String(g.deckCards().length));
+  setDomValue($('discardCount'), 'textContent', String(g.discard.length).padStart(2, '0'));
+  setDomValue($('drawCount'), 'textContent', String(g.drawPile.length).padStart(2, '0'));
+}
+const starIcons = [...$('starBar').querySelectorAll('i')];
+const htmlValues = new WeakMap(), dialContents = new WeakMap();
+function setDomValue(target, key, value) { if (target[key] !== value) target[key] = value; }
+function toggleClass(el, name, value) { if (el.classList.contains(name) !== value) el.classList.toggle(name, value); }
+function setStyle(el, name, value) { if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value); }
+function setHtml(el, html) {
+  if (htmlValues.get(el) !== html) { el.innerHTML = html; htmlValues.set(el, html); }
 }
 // 先頭の0を薄く表示する（本家のLOVEカウンタ風）
 function loveHtml(v) {
@@ -696,9 +743,11 @@ function starProgress(v, s) {
   return 1;
 }
 function setDial(el, pct, html, down) {
-  el.style.setProperty('--p', Math.max(0, Math.min(100, pct)));
-  const d = el.querySelector('div'); if (d.innerHTML !== html) d.innerHTML = html;
-  el.classList.toggle('down', !!down);
+  setStyle(el, '--p', Math.max(0, Math.min(100, pct)).toFixed(1));
+  let content = dialContents.get(el);
+  if (!content) { content = el.querySelector('div'); dialContents.set(el, content); }
+  setHtml(content, html);
+  toggleClass(el, 'down', !!down);
 }
 function hudDials(v, m, a) {
   setDial(v, g.voltProgress() * 100, g.modSum('inf_volt') ? '∞' : `${g.effVolt}${g.fever ? '<small>FEVER×2</small>' : ''}`);
@@ -708,20 +757,75 @@ function hudDials(v, m, a) {
 }
 
 /* ステージ描画（キャンバスは表示サイズ×devicePixelRatio に合わせる） */
+const displaySizes = new WeakMap();
+const effectiveDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+function displaySize(el) {
+  const cached = displaySizes.get(el);
+  if (cached?.width && cached?.height) return cached;
+  const size = { width: el.clientWidth, height: el.clientHeight };
+  if (size.width && size.height) displaySizes.set(el, size);
+  return size;
+}
+const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
+  let handChanged = false;
+  for (const entry of entries) {
+    const previous = displaySizes.get(entry.target);
+    const size = { width: entry.contentRect.width, height: entry.contentRect.height };
+    displaySizes.set(entry.target, size);
+    if (entry.target === $('hand') && (previous?.width !== size.width || previous?.height !== size.height)) handChanged = true;
+  }
+  if (handChanged && g && $('liveScreen').classList.contains('active')) renderHand(true);
+});
+if (sizeObserver) for (const id of ['stage', 'analyzer', 'hand']) sizeObserver.observe($(id));
 function fitCanvas(c) {
-  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  const dpr = effectiveDpr(), { width: w, height: h } = displaySize(c);
   if (!w || !h) return null;
   const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-  if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+  if (c.width !== pw) c.width = pw;
+  if (c.height !== ph) c.height = ph;
   const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { W: w, H: h };
+  return { W: w, H: h, dpr };
 }
 const cv = $('stage'), ctx = cv.getContext('2d');
 function heartSizeScale(rank) { return 3 * (1 + Math.max(0, RANKS.indexOf(rank)) * 0.35); }
-function heartPath(x, y, s) {
-  ctx.beginPath(); ctx.moveTo(x, y + s * 0.35);
-  ctx.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.5, y - s * 1.1, x, y - s * 0.45);
-  ctx.bezierCurveTo(x + s * 0.5, y - s * 1.1, x + s, y - s * 0.4, x, y + s * 0.35); ctx.closePath();
+function heartPath(x, y, s, target = ctx) {
+  target.beginPath(); target.moveTo(x, y + s * 0.35);
+  target.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.5, y - s * 1.1, x, y - s * 0.45);
+  target.bezierCurveTo(x + s * 0.5, y - s * 1.1, x + s, y - s * 0.4, x, y + s * 0.35); target.closePath();
+}
+let heartSpriteDpr = 0;
+const heartSprites = new Map();
+function spritesFor(rank) {
+  const dpr = effectiveDpr();
+  if (heartSpriteDpr !== dpr) {
+    heartSprites.clear(); heartSpriteDpr = dpr;
+  }
+  if (!heartSprites.has(rank)) {
+    const baseSize = 11 * heartSizeScale(rank), sprites = { baseSize };
+    for (const [kind, blur, pad] of [['normal', 12, 26], ['burst', 14, 28], ['glow', 24, 44]]) {
+      const ax = Math.ceil(baseSize + pad), ay = Math.ceil(baseSize * 0.85 + pad);
+      const lw = ax * 2, lh = ay + Math.ceil(baseSize * 0.4 + pad);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(lw * dpr); canvas.height = Math.ceil(lh * dpr);
+      const target = canvas.getContext('2d'); target.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (kind === 'burst') target.globalCompositeOperation = 'lighter';
+      target.globalAlpha = 0.55; target.fillStyle = rank.color;
+      target.shadowColor = rank.color; target.shadowBlur = blur * dpr;
+      heartPath(ax, ay, baseSize, target); target.fill();
+      target.shadowBlur = 0;
+      if (kind !== 'glow') {
+        target.globalAlpha = kind === 'burst' ? 0.55 * 0.85 : 0.55;
+        target.lineWidth = 1; target.strokeStyle = kind === 'burst' ? '#fff' : '#fff9'; target.stroke();
+      }
+      sprites[kind] = { canvas, ax, ay, lw, lh };
+    }
+    heartSprites.set(rank, sprites);
+  }
+  return heartSprites.get(rank);
+}
+function drawHeartSprite(sprites, kind, x, y, size) {
+  const { canvas, ax, ay, lw, lh } = sprites[kind], scale = size / sprites.baseSize;
+  ctx.drawImage(canvas, x - ax * scale, y - ay * scale, lw * scale, lh * scale);
 }
 function outlinedText(text, x, y, color, width = 3) {
   ctx.lineJoin = 'round'; ctx.lineWidth = width; ctx.strokeStyle = '#160b26'; ctx.strokeText(text, x, y);
@@ -729,7 +833,7 @@ function outlinedText(text, x, y, color, width = 3) {
 }
 function drawStage(dt) {
   const f = fitCanvas(cv); if (!f) return;
-  const { W, H } = f, r = g.rank;
+  const { W, H } = f, r = g.rank, sprites = spritesFor(r);
   ctx.clearRect(0, 0, W, H);
   if (g.fever) { ctx.fillStyle = `rgba(255,95,200,${0.10 + 0.05 * Math.sin(g.time * 6)})`; ctx.fillRect(0, 0, W, H); }
   if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt); }
@@ -743,9 +847,8 @@ function drawStage(dt) {
     const progress = Math.min(1, fade.t / 0.2), h = fade.heart;
     const position = heartPositions.get(h) || h;
     const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * (1 - progress * 0.45);
-    ctx.globalAlpha = 0.55 * (1 - progress); ctx.shadowColor = r.color; ctx.shadowBlur = 12 * (1 - progress);
-    heartPath(position.x * W, position.y * H, size); ctx.fillStyle = r.color; ctx.fill();
-    ctx.shadowBlur = 0; ctx.lineWidth = 1; ctx.strokeStyle = '#fff9'; ctx.stroke();
+    ctx.globalAlpha = 1 - progress;
+    drawHeartSprite(sprites, 'normal', position.x * W, position.y * H, size);
     fade.t += dt;
   }
   heartFades = heartFades.filter(fade => fade.t < 0.2);
@@ -754,7 +857,7 @@ function drawStage(dt) {
     if (left < 2 && Math.floor(age * 8) % 2 === 0) continue;
     const birth = heartBirths.get(h);
     let x = h.x * W, y = h.y * H + Math.sin(g.time * 2 + h.ph) * 4;
-    let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r), alpha = 0.55, glow = 12;
+    let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r), alpha = 1, glow = 0;
     if (birth) {
       birth.t += dt;
       const p = Math.min(1, birth.t / 0.3), ease = 1 - (1 - p) ** 3;
@@ -763,15 +866,18 @@ function drawStage(dt) {
       y = cy + (h.y * H - cy) * ease;
       size *= 0.45 + 0.55 * Math.min(1, p * 2) + Math.sin(p * Math.PI) * 0.3;
       alpha *= Math.min(1, p * 4);
-      glow += (1 - p) * 18;
+      glow = 1 - p;
       if (p === 1) heartBirths.delete(h);
     }
     heartPositions.set(h, { x: x / W, y: y / H, ph: h.ph });
-    ctx.fillStyle = r.color; ctx.globalAlpha = alpha; ctx.shadowColor = r.color; ctx.shadowBlur = glow;
-    heartPath(x, y, size); ctx.fill();
-    ctx.shadowBlur = 0; ctx.lineWidth = 1; ctx.strokeStyle = '#fff9'; ctx.stroke();
+    ctx.globalAlpha = alpha;
+    drawHeartSprite(sprites, 'normal', x, y, size);
+    if (glow > 0) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = alpha * glow;
+      drawHeartSprite(sprites, 'glow', x, y, size); ctx.restore();
+    }
   }
-  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
   for (const burst of heartBursts) {
     drawHeartBurst(burst, W, H);
     burst.t += dt;
@@ -795,16 +901,14 @@ function drawHeartBurst(burst, W, H) {
   const ease = 1 - (1 - progress) ** 3;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const alpha = 0.55 * (1 - progress) ** 1.2;
+  const sprites = spritesFor(burst.rank);
+  ctx.globalAlpha = (1 - progress) ** 1.2;
   for (let i = 0; i < burst.hearts.length; i++) {
     const h = burst.hearts[i], x0 = h.x * W, y0 = h.y * H;
     const x = x0 + (W / 2 - x0) * ease;
     const y = y0 + (-H * 0.08 - y0) * ease;
     const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(burst.rank) * (1 - progress * 0.4);
-    ctx.globalAlpha = alpha;
-    ctx.shadowColor = burst.color; ctx.shadowBlur = 14 * alpha;
-    heartPath(x, y, size); ctx.fillStyle = burst.color; ctx.fill();
-    ctx.globalAlpha = alpha * 0.85; ctx.lineWidth = 1; ctx.strokeStyle = '#fff'; ctx.stroke();
+    drawHeartSprite(sprites, 'burst', x, y, size);
   }
   ctx.restore();
 }
@@ -813,25 +917,36 @@ function drawHeartSpawn(spawn, W, H) {
   const radius = 8 + progress * Math.min(W, H) * (0.22 + Math.min(0.18, Math.log10(spawn.n + 1) * 0.08));
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = (1 - progress) * 0.45;
-  ctx.shadowColor = spawn.color; ctx.shadowBlur = 18;
   ctx.beginPath(); ctx.arc(W / 2, H * 0.88, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 + (1 - progress) * 3; ctx.stroke();
+  const alpha = (1 - progress) * 0.45, width = 2 + (1 - progress) * 3;
+  ctx.strokeStyle = spawn.color;
+  ctx.globalAlpha = alpha * 0.12; ctx.lineWidth = width + 24; ctx.stroke();
+  ctx.globalAlpha = alpha * 0.3; ctx.lineWidth = width + 10; ctx.stroke();
+  ctx.globalAlpha = alpha; ctx.strokeStyle = '#fff'; ctx.lineWidth = width; ctx.stroke();
   ctx.restore();
 }
 /* ライブアナライザ（ムード・セクション・現在位置） */
 const av = $('analyzer');
+const analyzerBackgrounds = new WeakMap();
 function drawAnalyzerTo(canvas) {
   const f = fitCanvas(canvas); if (!f) return;
   const actx = canvas.getContext('2d');
-  const { W, H } = f, D = song.duration, X = t => t / D * W, Y = m => H / 2 - m / 100 * (H / 2 - 10);
+  const { W, H, dpr } = f, D = song.duration, X = t => t / D * W, Y = m => H / 2 - m / 100 * (H / 2 - 10);
+  const key = JSON.stringify([song.id, W, H, dpr]);
+  let background = analyzerBackgrounds.get(canvas);
+  if (!background || background.key !== key) {
+    const image = document.createElement('canvas'); image.width = canvas.width; image.height = canvas.height;
+    const target = image.getContext('2d'); target.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const section of song.sections) if (section.fever) { target.fillStyle = '#ffd23f22'; target.fillRect(X(section.start), 0, X(section.end) - X(section.start), H); }
+    target.strokeStyle = '#ffffff33'; target.beginPath(); target.moveTo(0, H / 2); target.lineTo(W, H / 2); target.stroke();
+    target.strokeStyle = '#ff5fc8'; for (const section of song.sections.slice(1)) { target.beginPath(); target.moveTo(X(section.start), 0); target.lineTo(X(section.start), H); target.stroke(); }
+    target.strokeStyle = '#fff'; target.lineWidth = 2; target.beginPath();
+    for (let px = 0; px <= W; px += 2) { const py = Y(g.baseMoodAt(px / W * D)); px === 0 ? target.moveTo(0, py) : target.lineTo(px, py); }
+    target.stroke();
+    background = { key, image }; analyzerBackgrounds.set(canvas, background);
+  }
   actx.clearRect(0, 0, W, H);
-  for (const s of song.sections) if (s.fever) { actx.fillStyle = '#ffd23f22'; actx.fillRect(X(s.start), 0, X(s.end) - X(s.start), H); }
-  actx.strokeStyle = '#ffffff33'; actx.beginPath(); actx.moveTo(0, H / 2); actx.lineTo(W, H / 2); actx.stroke();
-  actx.strokeStyle = '#ff5fc8'; for (const s of song.sections.slice(1)) { actx.beginPath(); actx.moveTo(X(s.start), 0); actx.lineTo(X(s.start), H); actx.stroke(); }
-  actx.strokeStyle = '#fff'; actx.lineWidth = 2; actx.beginPath();
-  for (let x = 0; x <= W; x += 2) { const y = Y(g.baseMoodAt(x / W * D)); x === 0 ? actx.moveTo(0, y) : actx.lineTo(x, y); }
-  actx.stroke(); actx.lineWidth = 1;
+  actx.drawImage(background.image, 0, 0, background.image.width / dpr, background.image.height / dpr);
   actx.fillStyle = '#ffd23f'; actx.beginPath(); actx.arc(X(g.time), Y(g.mood), 4, 0, 6.3); actx.fill();
   actx.fillStyle = '#4aa3ffaa'; actx.fillRect(X(g.time) - 2, 0, 4, H);
 }
@@ -840,6 +955,7 @@ function drawAnalyzerTo(canvas) {
 const MEMBER_COLOR = { '日野下花帆': '#f5a623', '村野さやか': '#3a6fd8', '大沢瑠璃乃': '#e8559a', '乙宗梢': '#3fae5a', '夕霧綴理': '#c8384a',
   '藤島慈': '#f07fb8', '百生吟子': '#7fc7e6', '徒町小鈴': '#f2c94c', '安養寺姫芽': '#9b6fd8', '桂城泉': '#1fa5a5', 'セラス': '#e2504a' };
 function showResult() {
+  stopLiveLoop();
   if ($('resultScreen').classList.contains('active')) return;
   const s = starsOf(song), stars = s.filter(v => g.love >= v).length;
   $('resultTitle').textContent = g.love >= s[0] ? 'LIVE CLEAR!' : 'LIVE FAILED...';
