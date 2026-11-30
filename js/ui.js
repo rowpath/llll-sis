@@ -426,7 +426,7 @@ function openMenu() {
   paused = true; $('pauseMenu').classList.add('show'); renderMenu();
 }
 function renderMenu() {
-  $('pmHearts').innerHTML = `<div><span class="h">♥</span> × ${fmt(g.hearts.length)} <small>/ ${fmt(g.heartCap)}</small></div><div><span class="h">♡</span> × ${fmt(g.attractPct)} <small>%</small></div>`;
+  $('pmHearts').innerHTML = `<div><span class="h">♥</span> × ${fmt(g.heartCount)} <small>/ ${fmt(g.heartCap)}</small></div><div><span class="h">♡</span> × ${fmt(g.attractPct)} <small>%</small></div>`;
   hudDials($('pmVolt'), $('pmMental'), $('pmAp'));
   drawAnalyzerTo($('pmAnalyzer'));
   $('pmDetail').innerHTML = detailHtml();
@@ -449,7 +449,7 @@ function detailHtml() {
     AP ${g.ap.toFixed(1)} / ${g.apMax}（+${g.apRegenPerSec().toFixed(2)}/秒）　メンタル ${Math.ceil(g.mental)} / ${g.mentalMax}${g.protect ? `　プロテクト${Math.ceil(g.protect)}` : ''}${g.guard ? `　ガード${Math.ceil(g.guard)}` : ''}<br>
     ボルテージLv.${g.voltLv}（上限${g.voltLvCap}）　ヒートアップ ${Math.round(Math.min(CONFIG.heatUpCap, g.modSum('heatUp')) * 100)}%　ビートハート ${g.beatHeartCount()}個/小節<br>
     手札 ${g.hand.length} / 上限${g.handLimit}　山札 ${g.drawPile.length}　捨札 ${g.discard.length}　除外 ${g.excluded.length}<br>
-    1ハート ${fmt(g.perHeartLove(g.rank))}　LOVE上限 ${ENGINE.loveCapUnits(g.hearts.length, g.attractPct, g.effVolt).toFixed(1)}×INT　${g.cooldown ? (cd > 0 ? `クールタイム ${cd.toFixed(2)}秒` : 'スキル使用可') : 'クールタイムなし'}<br>
+    1ハート ${fmt(g.perHeartLove(g.rank))}　LOVE上限 ${ENGINE.loveCapUnits(g.heartCount, g.attractPct, g.effVolt).toFixed(1)}×INT　${g.cooldown ? (cd > 0 ? `クールタイム ${cd.toFixed(2)}秒` : 'スキル使用可') : 'クールタイムなし'}<br>
     <div style="margin-top:4px">ステージ・ブースト・増幅：${chips}</div>`;
 }
 
@@ -635,16 +635,14 @@ function showUsing(c) {
   u.innerHTML = `${img(c.def.image)}<div>${esc(c.def.name)}</div>`;
   u.classList.remove('show'); void u.offsetWidth; u.classList.add('show');
 }
+function createVisualHeart(born) {
+  return { born, x: 0.06 + Math.random() * 0.88, y: 0.12 + Math.random() * 0.76, ph: Math.random() * 6.28 };
+}
 function drainEvents() {
   for (const e of g.uiEvents) {
     if (e.type === 'heartsAdded') {
-      let incoming = e.hearts.slice(-HEART_DISPLAY_LIMIT);
-      if (e.source === 'skill') {
-        incoming = incoming.slice(-SKILL_HEART_SPAWN_COUNT);
-        while (incoming.length < SKILL_HEART_SPAWN_COUNT) {
-          incoming.push({ born: g.time, x: 0.06 + Math.random() * 0.88, y: 0.12 + Math.random() * 0.76, ph: Math.random() * 6.28 });
-        }
-      }
+      const count = e.source === 'skill' ? SKILL_HEART_SPAWN_COUNT : Math.min(e.n, HEART_DISPLAY_LIMIT);
+      const incoming = Array.from({ length: count }, () => createVisualHeart(g.time));
       for (const heart of incoming) heartBirths.set(heart, { t: 0 });
       const overflow = Math.max(0, visibleHearts.length + incoming.length - HEART_DISPLAY_LIMIT);
       for (const heart of visibleHearts.splice(0, overflow)) heartFades.push({ heart, t: 0 });
@@ -712,7 +710,7 @@ function updateHud() {
   const s = starsOf(song);
   setStyle($('starFill'), 'width', (starProgress(g.love, s) * 100).toFixed(1) + '%');
   starIcons.forEach((el, i) => toggleClass(el, 'got', g.love >= s[i]));
-  setDomValue($('heartNum'), 'textContent', fmt(g.hearts.length)); setDomValue($('heartCapTxt'), 'textContent', fmt(g.heartCap));
+  setDomValue($('heartNum'), 'textContent', fmt(g.heartCount)); setDomValue($('heartCapTxt'), 'textContent', fmt(g.heartCap));
   setDomValue($('attractTxt'), 'textContent', fmt(g.attractPct));
   hudDials($('voltDial'), $('mentalDial'), $('apDial'));
   const c = g.centerCard, sa = c?.def.sa;
@@ -890,10 +888,10 @@ function drawStage(dt) {
   }
   heartBursts = heartBursts.filter(burst => burst.t < 0.45);
   ctx.textAlign = 'center';
-  ctx.font = 'bold 30px sans-serif'; outlinedText(g.hearts.length ? r.name : '', W / 2, 54, r.color, 5);
+  ctx.font = 'bold 30px sans-serif'; outlinedText(g.heartCount ? r.name : '', W / 2, 54, r.color, 5);
   ctx.font = '11px sans-serif';
   const next = RANKS[RANKS.indexOf(r) + 1];
-  outlinedText(`ハート ${fmt(g.hearts.length)} × VOLT ${g.effVolt} = ${fmt(g.rankValue)}${next ? `（次 ${next.name}: ${next.min}）` : ''}`, W / 2, 72, '#fff', 3);
+  outlinedText(`ハート ${fmt(g.heartCount)} × VOLT ${g.effVolt} = ${fmt(g.rankValue)}${next ? `（次 ${next.name}: ${next.min}）` : ''}`, W / 2, 72, '#fff', 3);
   if (g.mentalDown) { ctx.font = 'bold 34px sans-serif'; outlinedText('MENTAL DOWN', W / 2, H / 2, '#aaa', 5); }
   popups = popups.filter(p => (p.t += dt) < 1.4).slice(-6);
   popups.forEach((p, i) => {

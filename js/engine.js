@@ -204,7 +204,7 @@ class Live {
     this.time = 0; this.sectionIdx = -1; this.finished = false;
     this.love = 0; this.ap = 0;
     this.mental = this.mentalMax; this.mentalDown = false; this.protect = 0; this.guard = 0;
-    this.voltPt = 0; this.hearts = [];
+    this.voltPt = 0; this.hearts = []; this.heartCount = 0;
     this.mods = []; this.boosts = []; this.amps = [];
     this.cooldown = this.term.cooldown ? this.song.duration / CONFIG.skillsPerSong : 0;
     this.cooldownUntil = 0; this.saUsed = false;
@@ -345,20 +345,19 @@ class Live {
 
   /* ---------- ハート ---------- */
   get heartCap() { return Math.max(1, CONFIG.heartCapBase + this.modSum('heartCap')); }
-  get rankValue() { return this.hearts.length * this.effVolt; }
+  get rankValue() { return this.heartCount * this.effVolt; }
   get rank() { return rankOf(this.rankValue, this.effVolt); }
   get attractPct() { return this.modSum('attract'); }
   perHeartLove(rank) { return this.heartBase * rank.mult * Math.max(0, 1 + this.attractPct / 100); }
   addHearts(n, source) {
     if (n <= 0) return;
-    const space = Math.max(0, this.heartCap - this.hearts.length);
+    const space = Math.max(0, this.heartCap - this.heartCount);
     const add = Math.min(n, space);
-    const cap = Math.min(add, 3000); // 描画用の座標は3000個まで
-    const visualHearts = [];
-    for (let i = 0; i < add; i++) {
-      const heart = i < cap ? { born: this.time, x: 0.06 + this.rng() * 0.88, y: 0.12 + this.rng() * 0.76, ph: this.rng() * 6.28 } : { born: this.time, x: 0.5, y: 0.5, ph: 0 };
-      this.hearts.push(heart);
-      if (i >= add - 300) visualHearts.push(heart);
+    if (add > 0) {
+      const tail = this.hearts[this.hearts.length - 1];
+      if (tail && tail.born === this.time) tail.n += add;
+      else this.hearts.push({ born: this.time, n: add });
+      this.heartCount += add;
     }
     const over = n - add;
     if (over > 0) {
@@ -367,23 +366,22 @@ class Live {
       this.stats.overflow += over;
       this.uiEvents.push({ type: 'overflow', n: over });
     }
-    if (add > 0) this.uiEvents.push({ type: 'heartsAdded', n: add, source, hearts: visualHearts });
+    if (add > 0) this.uiEvents.push({ type: 'heartsAdded', n: add, source });
     this.emit('heartsAdded', { n: add, over, source });
   }
   collect(reason = 'tap') {
-    const n = this.hearts.length; if (n === 0) return 0;
+    const n = this.heartCount; if (n === 0) return 0;
     const r = this.rank;
-    const hearts = this.hearts.slice(-300);
     const raw = n * this.perHeartLove(r);
     const cap = loveCapUnits(n, this.attractPct, this.effVolt) * INT_MAX;
     const gain = Math.floor(Math.min(raw, cap));
     if (raw > cap) this.stats.capped++;
-    this.love += gain; this.hearts = [];
+    this.love += gain; this.hearts = []; this.heartCount = 0;
     this.stats.collects++; this.stats.maxCollect = Math.max(this.stats.maxCollect, gain);
     this.stats.loveCurve.push([this.time, this.love]);
     if (RANKS.indexOf(r) > RANKS.findIndex(x => x.name === this.stats.maxRank)) this.stats.maxRank = r.name;
     this.expireScope('nextCollect');
-    this.uiEvents.push({ type: 'collect', gain, rank: r, n, reason, hearts });
+    this.uiEvents.push({ type: 'collect', gain, rank: r, n, reason });
     this.emit('collect', { n, gain, rank: r, reason });
     return gain;
   }
@@ -741,13 +739,14 @@ class Live {
     const vps = this.modSum('voltPerSec'); if (vps) this.addVoltPt(vps * dt);
     const mps = this.modSum('mentalPerSec'); if (mps && !this.mentalDown) this.healMental(this.mentalMax * mps / 100 * dt);
     const life = CONFIG.heartLife;
-    if (this.autoCollect && this.hearts.length && (this.hearts.length >= Math.min(this.heartCap, CONFIG.autoCollectHearts)
+    if (this.autoCollect && this.heartCount && (this.heartCount >= Math.min(this.heartCap, CONFIG.autoCollectHearts)
       || this.time - this.hearts[0].born >= life - CONFIG.autoCollectMargin)) this.collect('auto');
     if (this.hearts.length && this.time - this.hearts[0].born >= life) {
-      const alive = this.hearts.filter(h => this.time - h.born < life);
-      const dead = this.hearts.length - alive.length;
+      let cut = 0, dead = 0;
+      while (cut < this.hearts.length && this.time - this.hearts[cut].born >= life) dead += this.hearts[cut++].n;
       const r = this.rank;
-      this.hearts = alive;
+      this.hearts.splice(0, cut);
+      this.heartCount -= dead;
       this.love += Math.floor(dead * this.perHeartLove(r) * CONFIG.expireRate);
       this.stats.expired += dead;
     }
@@ -782,7 +781,7 @@ class Live {
           case 'if': s += this.evalCond(e.cond) ? scoreList(e.then, w) : e.else ? scoreList(e.else, w) : 0; break;
           case 'mentalRecover': case 'mentalProtect': s += lowMental ? 100 : 2; break;
           case 'mentalGuard': case 'noDown': s += 5; break;
-          case 'heartCapture': s += this.hearts.length < this.heartCap * 0.7 ? (this.fever ? 60 : 35) : 3; break;
+          case 'heartCapture': s += this.heartCount < this.heartCap * 0.7 ? (this.fever ? 60 : 35) : 3; break;
           case 'voltGain': case 'voltMax': case 'voltPerSec': s += 40; break;
           case 'loveAttract': s += e.scope === 'section' && secLeft < 4 ? 1 : 30; break;
           case 'apGain': case 'heatUp': case 'blessing': s += 25; break;
