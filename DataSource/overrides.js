@@ -55,7 +55,7 @@ window.LLLL_OVERRIDES = {
                     "t": "loveAttract",
                     "pct": 9999999,
                     "scope": "stage"
-                }
+                },
                 {
                     "t": "handLimit",
                     "n": 3,
