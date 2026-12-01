@@ -17,7 +17,7 @@ const CONFIG = {
   apPerSong: 120,
   emptySlotPenalty: 0.10, emptySlotPenaltyMax: 0.95,
   heatUpCap: 0.9,
-  voltLvCapBase: 150,
+  voltLvCapBase: 1000,
   voltLvMax: 3000,
   mentalDownVoltLvLoss: 3,
   mentalDownRecoverPerSec: 0.10,  // 仮：メンタルダウン中の回復（最大値比/秒）
@@ -627,8 +627,9 @@ class Live {
       // 手札に入ってから一度だけ発動。手札を離れると c.collect がリセットされ再び数え始める
       for (const c of [...this.hand]) traitsOf(c, 'heartCollect').forEach((tr, i) => {
         if (c.collect[i] === 'done') return;
+        const collectBeforeTrait = c.collect;
         c.collect[i] = (c.collect[i] || 0) + n;
-        if (c.collect[i] >= tr.n && this.fireTrait(c, tr, 'ハートコレクト')) c.collect[i] = 'done';
+        if (c.collect[i] >= tr.n && this.fireTrait(c, tr, 'ハートコレクト') && c.collect === collectBeforeTrait) c.collect[i] = 'done';
       });
     });
     this.on('play', ({ card: c }) => {

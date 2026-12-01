@@ -11,17 +11,30 @@ window.LLLL_OVERRIDES = {
   },
   cards: {
     1: {
-      rarity: "LR",
       cost: 0,
       skill: {
-        name: "エクステンドハンド",
-        text: "ステージ中、手札の上限枚数を99枚増加する。",
+        name: "なし",
+        text: "効果なし",
         effects: [
-          {
-              "t": "handLimit",
-              "n": 99,
-              "scope": "stage"
-          },
+          // {
+          //     "t": "wideHeart",
+          //     "n": 9999900,
+          //     "scope": "stage"
+          // },
+          // {
+          //     "t": "voltGain",
+          //     "pt": 999999
+          // },
+          // {
+          //     "t": "loveAttract",
+          //     "pct": 9999999,
+          //     "scope": "stage"
+          // },
+          // {
+          //     "t": "handLimit",
+          //     "n": 9,
+          //     "scope": "stage"
+          // },
         ],
       },
       sa: {
@@ -38,31 +51,37 @@ window.LLLL_OVERRIDES = {
             "n": 1,
             "cond": null,
             "effects": [
-                {
-                    "t": "wideHeart",
-                    "n": 9999999,
-                    "scope": "stage"
-                },
-                {
-                    "t": "heartCapture",
-                    "beats": 9999999
-                },
+                // {
+                //     "t": "wideHeart",
+                //     "n": 9999999,
+                //     "scope": "stage"
+                // },
                 {
                     "t": "voltGain",
-                    "pt": 999999
+                    "pt": 99999
                 },
+                // {
+                //     "t": "loveAttract",
+                //     "pct": 9999999,
+                //     "scope": "stage"
+                // },
+                // {
+                //     "t": "handLimit",
+                //     "n": 9,
+                //     "scope": "stage"
+                // },
                 {
-                    "t": "loveAttract",
-                    "pct": 9999999,
-                    "scope": "stage"
-                },
+                    "t": "reshuffle"
+                }
+            ]
+        },
+        {
+            "t": "onDraw",
+            "cond": null,
+            "effects": [
                 {
-                    "t": "handLimit",
-                    "n": 3,
-                    "scope": "stage"
-                },
-                {
-                    "t": "resetShuffle"
+                    "t": "heartCapture",
+                    "beats": 99
                 }
             ]
         }
