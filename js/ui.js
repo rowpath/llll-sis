@@ -635,14 +635,16 @@ function showUsing(c) {
   u.innerHTML = `${img(c.def.image)}<div>${esc(c.def.name)}</div>`;
   u.classList.remove('show'); void u.offsetWidth; u.classList.add('show');
 }
-function createVisualHeart(born) {
-  return { born, x: 0.06 + Math.random() * 0.88, y: 0.12 + Math.random() * 0.76, ph: Math.random() * 6.28 };
+function createVisualHeart(born, sizeScale) {
+  return { born, sizeScale, x: 0.06 + Math.random() * 0.88, y: 0.12 + Math.random() * 0.76, ph: Math.random() * 6.28 };
 }
+function heartCountSizeScale(count) { return 1 + 2 * count / (count + 100); }
 function drainEvents() {
   for (const e of g.uiEvents) {
     if (e.type === 'heartsAdded') {
       const count = e.source === 'skill' ? SKILL_HEART_SPAWN_COUNT : Math.min(e.n, HEART_DISPLAY_LIMIT);
-      const incoming = Array.from({ length: count }, () => createVisualHeart(g.time));
+      const sizeScale = heartCountSizeScale(e.n);
+      const incoming = Array.from({ length: count }, () => createVisualHeart(g.time, sizeScale));
       for (const heart of incoming) heartBirths.set(heart, { t: 0 });
       const overflow = Math.max(0, visibleHearts.length + incoming.length - HEART_DISPLAY_LIMIT);
       for (const heart of visibleHearts.splice(0, overflow)) heartFades.push({ heart, t: 0 });
@@ -850,7 +852,7 @@ function drawStage(dt) {
   for (const fade of heartFades) {
     const progress = Math.min(1, fade.t / 0.2), h = fade.heart;
     const position = heartPositions.get(h) || h;
-    const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * (1 - progress * 0.45);
+    const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * h.sizeScale * (1 - progress * 0.45);
     ctx.globalAlpha = 1 - progress;
     drawHeartSprite(sprites, 'normal', position.x * W, position.y * H, size);
     fade.t += dt;
@@ -861,7 +863,7 @@ function drawStage(dt) {
     if (left < 2 && Math.floor(age * 8) % 2 === 0) continue;
     const birth = heartBirths.get(h);
     let x = h.x * W, y = h.y * H + Math.sin(g.time * 2 + h.ph) * 4;
-    let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r), alpha = 1, glow = 0;
+    let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * h.sizeScale, alpha = 1, glow = 0;
     if (birth) {
       birth.t += dt;
       const p = Math.min(1, birth.t / 0.3), ease = 1 - (1 - p) ** 3;
@@ -873,7 +875,7 @@ function drawStage(dt) {
       glow = 1 - p;
       if (p === 1) heartBirths.delete(h);
     }
-    heartPositions.set(h, { x: x / W, y: y / H, ph: h.ph });
+    heartPositions.set(h, { x: x / W, y: y / H, ph: h.ph, sizeScale: h.sizeScale });
     ctx.globalAlpha = alpha;
     drawHeartSprite(sprites, 'normal', x, y, size);
     if (glow > 0) {
@@ -911,7 +913,7 @@ function drawHeartBurst(burst, W, H) {
     const h = burst.hearts[i], x0 = h.x * W, y0 = h.y * H;
     const x = x0 + (W / 2 - x0) * ease;
     const y = y0 + (-H * 0.08 - y0) * ease;
-    const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(burst.rank) * (1 - progress * 0.4);
+    const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(burst.rank) * h.sizeScale * (1 - progress * 0.4);
     drawHeartSprite(sprites, 'burst', x, y, size);
   }
   ctx.restore();
