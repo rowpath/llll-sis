@@ -9,6 +9,7 @@ const INT_MAX = 2147483647;
 
 const CONFIG = {
   heartCapBase: 100,
+  heartCapMax: 10000000,
   heartLife: 10,                  // 仮：ハート寿命（秒）
   expireRate: 0.2,
   overflowRate: 0.2,
@@ -344,7 +345,7 @@ class Live {
   }
 
   /* ---------- ハート ---------- */
-  get heartCap() { return Math.max(1, CONFIG.heartCapBase + this.modSum('heartCap')); }
+  get heartCap() { return Math.min(CONFIG.heartCapMax, CONFIG.heartCapBase + this.modSum('heartCap')); }
   get rankValue() { return this.heartCount * this.effVolt; }
   get rank() { return rankOf(this.rankValue, this.effVolt); }
   get attractPct() { return this.modSum('attract'); }

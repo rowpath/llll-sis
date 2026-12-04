@@ -10,82 +10,82 @@ window.LLLL_OVERRIDES = {
     // 'Dream Believers': { bpm: 180 },
   },
   cards: {
-    1: {
-      cost: 0,
-      skill: {
-        name: "なし",
-        text: "効果なし",
-        effects: [
-          // {
-          //     "t": "wideHeart",
-          //     "n": 9999900,
-          //     "scope": "stage"
-          // },
-          // {
-          //     "t": "voltGain",
-          //     "pt": 999999
-          // },
-          // {
-          //     "t": "loveAttract",
-          //     "pct": 9999999,
-          //     "scope": "stage"
-          // },
-          // {
-          //     "t": "handLimit",
-          //     "n": 9,
-          //     "scope": "stage"
-          // },
-        ],
-      },
-      sa: {
-        name: "なし",
-        text: "効果なし",
-        cost: 0,
-        effects: [],
-      },
-      traitName: "フラワー！",
-      traitText: "ハートを1個獲得した時、このステージ中、ハート上限を+9999999する。さらにボルテージPt.を+999999し、このステージ中、獲得するLOVEを+9999999%し、手札をリセットシャッフルする。",
-      traits: [
-        {
-            "t": "heartCollect",
-            "n": 1,
-            "cond": null,
-            "effects": [
-                // {
-                //     "t": "wideHeart",
-                //     "n": 9999999,
-                //     "scope": "stage"
-                // },
-                {
-                    "t": "voltGain",
-                    "pt": 99999
-                },
-                // {
-                //     "t": "loveAttract",
-                //     "pct": 9999999,
-                //     "scope": "stage"
-                // },
-                // {
-                //     "t": "handLimit",
-                //     "n": 9,
-                //     "scope": "stage"
-                // },
-                {
-                    "t": "reshuffle"
-                }
-            ]
-        },
-        {
-            "t": "onDraw",
-            "cond": null,
-            "effects": [
-                {
-                    "t": "heartCapture",
-                    "beats": 99
-                }
-            ]
-        }
-      ],
-    }
+  //   1: {
+  //     cost: 0,
+  //     skill: {
+  //       name: "なし",
+  //       text: "効果なし",
+  //       effects: [
+  //         // {
+  //         //     "t": "wideHeart",
+  //         //     "n": 9999900,
+  //         //     "scope": "stage"
+  //         // },
+  //         // {
+  //         //     "t": "voltGain",
+  //         //     "pt": 999999
+  //         // },
+  //         // {
+  //         //     "t": "loveAttract",
+  //         //     "pct": 9999999,
+  //         //     "scope": "stage"
+  //         // },
+  //         // {
+  //         //     "t": "handLimit",
+  //         //     "n": 9,
+  //         //     "scope": "stage"
+  //         // },
+  //       ],
+  //     },
+  //     sa: {
+  //       name: "なし",
+  //       text: "効果なし",
+  //       cost: 0,
+  //       effects: [],
+  //     },
+  //     traitName: "フラワー！",
+  //     traitText: "ハートを1個獲得した時、このステージ中、ハート上限を+9999999する。さらにボルテージPt.を+999999し、このステージ中、獲得するLOVEを+9999999%し、手札をリセットシャッフルする。",
+  //     traits: [
+  //       {
+  //           "t": "heartCollect",
+  //           "n": 1,
+  //           "cond": null,
+  //           "effects": [
+  //               // {
+  //               //     "t": "wideHeart",
+  //               //     "n": 9999999,
+  //               //     "scope": "stage"
+  //               // },
+  //               {
+  //                   "t": "voltGain",
+  //                   "pt": 99999
+  //               },
+  //               // {
+  //               //     "t": "loveAttract",
+  //               //     "pct": 9999999,
+  //               //     "scope": "stage"
+  //               // },
+  //               // {
+  //               //     "t": "handLimit",
+  //               //     "n": 9,
+  //               //     "scope": "stage"
+  //               // },
+  //               {
+  //                   "t": "reshuffle"
+  //               }
+  //           ]
+  //       },
+  //       {
+  //           "t": "onDraw",
+  //           "cond": null,
+  //           "effects": [
+  //               {
+  //                   "t": "heartCapture",
+  //                   "beats": 99
+  //               }
+  //           ]
+  //       }
+  //     ],
+  //   }
   },
 };
