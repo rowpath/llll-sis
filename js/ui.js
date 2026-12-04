@@ -635,8 +635,10 @@ function showUsing(c) {
   u.innerHTML = `${img(c.def.image)}<div>${esc(c.def.name)}</div>`;
   u.classList.remove('show'); void u.offsetWidth; u.classList.add('show');
 }
-function createVisualHeart(born, sizeScale) {
-  return { born, sizeScale, x: 0.06 + Math.random() * 0.88, y: 0.12 + Math.random() * 0.76, ph: Math.random() * 6.28 };
+function createVisualHeart(born, sizeScale, index, count) {
+  const x = 0.1 + (index + 0.5) / count * 0.8 + (Math.random() - 0.5) * 0.025;
+  const y = 0.69 + (Math.random() - 0.5) * 0.05;
+  return { born, sizeScale, x, y, ph: Math.random() * 6.28 };
 }
 function heartCountSizeScale(count) { return 1 + 2 * count / (count + 100); }
 function drainEvents() {
@@ -644,7 +646,7 @@ function drainEvents() {
     if (e.type === 'heartsAdded') {
       const count = e.source === 'skill' ? SKILL_HEART_SPAWN_COUNT : Math.min(e.n, HEART_DISPLAY_LIMIT);
       const sizeScale = 0.85 * heartCountSizeScale(e.n);
-      const incoming = Array.from({ length: count }, () => createVisualHeart(g.time, sizeScale));
+      const incoming = Array.from({ length: count }, (_, i) => createVisualHeart(g.time, sizeScale, i, count));
       for (const heart of incoming) heartBirths.set(heart, { t: 0 });
       const overflow = Math.max(0, visibleHearts.length + incoming.length - HEART_DISPLAY_LIMIT);
       for (const heart of visibleHearts.splice(0, overflow)) heartFades.push({ heart, t: 0 });
@@ -826,7 +828,7 @@ function spritesFor(rank) {
       heartPath(ax, ay, baseSize, target); target.fill();
       target.shadowBlur = 0;
       if (kind !== 'glow') {
-        target.globalAlpha = kind === 'burst' ? 0.4 * 0.85 : 0.17;
+        target.globalAlpha = kind === 'burst' ? 0.4 * 0.85 : 0.1;
         target.lineWidth = 1; target.strokeStyle = kind === 'burst' ? '#fff' : '#fff9'; target.stroke();
       }
       sprites[kind] = { canvas, ax, ay, lw, lh };
