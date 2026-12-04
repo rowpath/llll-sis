@@ -643,7 +643,7 @@ function drainEvents() {
   for (const e of g.uiEvents) {
     if (e.type === 'heartsAdded') {
       const count = e.source === 'skill' ? SKILL_HEART_SPAWN_COUNT : Math.min(e.n, HEART_DISPLAY_LIMIT);
-      const sizeScale = heartCountSizeScale(e.n);
+      const sizeScale = 0.85 * heartCountSizeScale(e.n);
       const incoming = Array.from({ length: count }, () => createVisualHeart(g.time, sizeScale));
       for (const heart of incoming) heartBirths.set(heart, { t: 0 });
       const overflow = Math.max(0, visibleHearts.length + incoming.length - HEART_DISPLAY_LIMIT);
@@ -796,8 +796,8 @@ const cv = $('stage'), ctx = cv.getContext('2d');
 function heartSizeScale(rank) { return 3 * (1 + Math.max(0, RANKS.indexOf(rank)) * 0.35); }
 function heartPath(x, y, s, target = ctx) {
   target.beginPath(); target.moveTo(x, y + s * 0.35);
-  target.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.5, y - s * 1.1, x, y - s * 0.45);
-  target.bezierCurveTo(x + s * 0.5, y - s * 1.1, x + s, y - s * 0.4, x, y + s * 0.35); target.closePath();
+  target.bezierCurveTo(x - s * 1.15, y - s * 0.25, x - s * 0.68, y - s * 1.15, x, y - s * 0.42);
+  target.bezierCurveTo(x + s * 0.68, y - s * 1.15, x + s * 1.15, y - s * 0.25, x, y + s * 0.35); target.closePath();
 }
 let heartSpriteDpr = 0;
 const heartSprites = new Map();
@@ -815,12 +815,12 @@ function spritesFor(rank) {
       canvas.width = Math.ceil(lw * dpr); canvas.height = Math.ceil(lh * dpr);
       const target = canvas.getContext('2d'); target.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (kind === 'burst') target.globalCompositeOperation = 'lighter';
-      target.globalAlpha = 0.55; target.fillStyle = rank.color;
+      target.globalAlpha = 0.4; target.fillStyle = rank.color;
       target.shadowColor = rank.color; target.shadowBlur = blur * dpr;
       heartPath(ax, ay, baseSize, target); target.fill();
       target.shadowBlur = 0;
       if (kind !== 'glow') {
-        target.globalAlpha = kind === 'burst' ? 0.55 * 0.85 : 0.55;
+        target.globalAlpha = kind === 'burst' ? 0.4 * 0.85 : 0.25;
         target.lineWidth = 1; target.strokeStyle = kind === 'burst' ? '#fff' : '#fff9'; target.stroke();
       }
       sprites[kind] = { canvas, ax, ay, lw, lh };
