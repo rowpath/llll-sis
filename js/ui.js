@@ -796,12 +796,12 @@ const cv = $('stage'), ctx = cv.getContext('2d');
 function heartSizeScale(rank) { return 3 * (1 + Math.max(0, RANKS.indexOf(rank)) * 0.35); }
 function heartPath(x, y, s, target = ctx) {
   target.beginPath(); target.moveTo(x, y + s * 0.35);
-  target.bezierCurveTo(x - s * 1.05, y - s * 0.35, x - s * 0.62, y - s * 1.2, x, y - s * 0.42);
-  target.bezierCurveTo(x + s * 0.62, y - s * 1.2, x + s * 1.05, y - s * 0.35, x, y + s * 0.35); target.closePath();
+  target.bezierCurveTo(x - s, y - s * 0.3, x - s * 0.76, y - s * 1.15, x, y - s * 0.42);
+  target.bezierCurveTo(x + s * 0.76, y - s * 1.15, x + s, y - s * 0.3, x, y + s * 0.35); target.closePath();
 }
 function heartTint(color) {
   const rgb = Number.parseInt(color.slice(1), 16);
-  const channel = shift => Math.round(((rgb >> shift) & 255) * 0.8 + 255 * 0.2);
+  const channel = shift => Math.round(((rgb >> shift) & 255) * 0.7 + 255 * 0.3);
   return `#${[channel(16), channel(8), channel(0)].map(value => value.toString(16).padStart(2, '0')).join('')}`;
 }
 let heartSpriteDpr = 0;
