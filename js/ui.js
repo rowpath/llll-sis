@@ -636,8 +636,8 @@ function showUsing(c) {
   u.classList.remove('show'); void u.offsetWidth; u.classList.add('show');
 }
 function createVisualHeart(born, sizeScale, index, count) {
-  const x = 0.1 + (index + 0.5) / count * 0.8 + (Math.random() - 0.5) * 0.025;
-  const y = 0.69 + (Math.random() - 0.5) * 0.05;
+  const x = 0.1 + (index + 0.5) / count * 0.8 + (Math.random() - 0.5) * 0.09;
+  const y = 0.69 + (Math.random() - 0.5) * 0.12;
   return { born, sizeScale, x, y, ph: Math.random() * 6.28 };
 }
 function heartCountSizeScale(count) { return 1 + 2 * count / (count + 100); }
