@@ -969,7 +969,7 @@ function drawAnalyzerTo(canvas) {
 
 /* ---------------- リザルト（プレイレポート） ---------------- */
 const MEMBER_COLOR = { '日野下花帆': '#f5a623', '村野さやか': '#3a6fd8', '大沢瑠璃乃': '#e8559a', '乙宗梢': '#3fae5a', '夕霧綴理': '#c8384a',
-  '藤島慈': '#f07fb8', '百生吟子': '#7fc7e6', '徒町小鈴': '#f2c94c', '安養寺姫芽': '#9b6fd8', '桂城泉': '#1fa5a5', 'セラス': '#e2504a' };
+  '藤島慈': '#b8b8b8', '百生吟子': '#7fc7e6', '徒町小鈴': '#f2c94c', '安養寺姫芽': '#9b6fd8', '桂城泉': '#1fa5a5', 'セラス': '#e2504a' };
 function showResult() {
   stopLiveLoop();
   if ($('resultScreen').classList.contains('active')) return;
@@ -987,22 +987,45 @@ function showResult() {
   show('resultScreen');
   drawReportGraph($('rpGraph'));
 }
-// 編成順のカードとライブ中のカード（g.cards の先頭から同じ順に並ぶ）を対応づけて使用回数を出す
+// 学年ごとの行とメンバーごとの列に並べ、カード使用回数を編成カードと対応づけて表示する
 function renderReportGrid() {
-  let k = 0;
-  const next = id => CARD_DB[id] ? g.cards[k++] : null;
   const cardHtml = (id, label) => {
-    const c = next(id), d = CARD_DB[id];
+    const d = CARD_DB[id];
     if (!d) return `<div class="rpCard empty"><span class="lb">${label}</span></div>`;
+    const c = g.cards.find(x => !x.token && x.def.id === id);
     return `<div class="rpCard" title="${esc(d.name)}">${img(d.image)}<span class="lb">${label}</span><span class="cost">${d.cost}</span><span class="cnt">${c?.uses ?? 0}回</span></div>`;
   };
-  const blocks = Object.entries(deck.members).map(([m, ids]) => {
-    const tags = [m === song.center ? 'センター' : '', song.singers.includes(m) ? '歌唱' : ''].filter(Boolean).join('・');
-    return `<div class="rpMem" style="--mc:${MEMBER_COLOR[m] || '#888'}"><div class="nm">${esc(shortName(m))}${tags ? `<small>${tags}</small>` : ''}</div>
-      <div class="cards">${ids.map((id, i) => cardHtml(id, i === 0 ? 'MAIN' : 'SIDE')).join('')}</div></div>`;
+  const resultLayout = {
+    T3: [
+      ['セラス', '桂城泉'],
+      ['百生吟子', '徒町小鈴', '安養寺姫芽'],
+      ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
+    ],
+    T2: [
+      ['百生吟子', '徒町小鈴', '安養寺姫芽'],
+      ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
+      ['乙宗梢', '夕霧綴理', '藤島慈'],
+    ],
+    T1: [
+      ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
+      ['乙宗梢', '夕霧綴理', '藤島慈'],
+    ],
+  };
+  const rows = resultLayout[song.term] || resultLayout.T1;
+  const blocks = [];
+  rows.forEach((row, rowIndex) => {
+    row.forEach((m, columnIndex) => {
+      const ids = deck.members[m];
+      if (!ids) return;
+      const tags = [m === song.center ? 'センター' : '', song.singers.includes(m) ? '歌唱' : ''].filter(Boolean).join('・');
+      blocks.push(`<div class="rpMem" style="--mc:${MEMBER_COLOR[m] || '#888'};grid-row:${rowIndex + 1};grid-column:${columnIndex + 1}"><div class="nm">${esc(shortName(m))}${tags ? `<small>${tags}</small>` : ''}</div>
+      <div class="cards">${ids.map((id, i) => cardHtml(id, i === 0 ? 'MAIN' : 'SIDE')).join('')}</div></div>`);
+    });
   });
-  if (deck.free.length) blocks.push(`<div class="rpMem free" style="--mc:#9a92a8"><div class="nm">フリー枠</div><div class="cards">${deck.free.map(id => cardHtml(id, 'FREE')).join('')}</div></div>`);
-  const tokens = g.cards.slice(k).reduce((sum, c) => sum + c.uses, 0);
+  if (deck.free.length && song.term === 'T3') {
+    blocks.push(`<div class="rpMem free" style="--mc:#9a92a8;grid-row:1;grid-column:3"><div class="nm">フリー枠</div><div class="cards">${deck.free.map(id => cardHtml(id, 'FREE')).join('')}</div></div>`);
+  }
+  const tokens = g.cards.filter(c => c.token).reduce((sum, c) => sum + c.uses, 0);
   $('rpGrid').innerHTML = blocks.join('');
   $('rpTokens').textContent = tokens ? `生成カードの使用：計${tokens}回` : '';
 }
