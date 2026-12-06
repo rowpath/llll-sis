@@ -513,11 +513,13 @@ function startLive() {
   heartBirths = new WeakMap(); heartPositions = new WeakMap(); visibleHearts = []; heartFades = []; heartSpawns = []; heartBursts = [];
   g.autoCollect = prevAuto.c; g.autoSkill = prevAuto.s; g.autoWait = prevAuto.w;
   rpEvents = [];
-  paused = true; selCard = -1; popups = []; handSig = ''; waiting = false; waitAfterUse = false; lastPlayable = new Set(); drag = null; bornCards.clear();
+  paused = true; selCard = -1; popups = []; flash = 0; handSig = ''; waiting = false; waitAfterUse = false; lastPlayable = new Set(); drag = null; bornCards.clear();
   handElements.clear(); $('hand').replaceChildren();
   $('pauseMenu').classList.remove('show'); $('pileView').classList.remove('show'); $('imitZone').innerHTML = '';
+  $('usingCard').classList.remove('show'); $('usingCard').replaceChildren();
+  $('waitBand').classList.remove('show'); $('log').textContent = '';
   renderExButtons();
-  syncToggles(); show('liveScreen'); renderHand(true); drainEvents();
+  syncToggles(); show('liveScreen'); drawStage(0); drawAnalyzerTo(av); renderHand(true); drainEvents(); updateHud();
   // カウントダウン 3→2→1→START
   const cdEl = $('countdown'); cdEl.style.display = 'flex';
   const steps = ['3', '2', '1', 'START'];
