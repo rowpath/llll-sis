@@ -44,17 +44,24 @@
   .songinfo { display:grid; grid-template-columns:110px 1fr; gap:10px; margin-top:8px; }
   .songinfo img { width:110px; height:110px; object-fit:cover; border-radius:8px; background:#0003; }
   .deckbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--panel); padding:10px; border-radius:10px; }
-  .members { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:10px; }
+  .deckProfiles { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; flex:0 0 100%; }
+  .deckProfiles label { grid-column:1/-1; }
+  .deckCombo { position:relative; display:flex; min-width:0; }
+  .deckCombo input { flex:1; min-width:0; width:100%; background:var(--panel2); color:var(--text); border:1px solid #5a3d8a; border-radius:8px 0 0 8px; padding:6px 8px; }
+  .deckCombo>button { min-width:36px; border:1px solid #5a3d8a; border-left:0; border-radius:0 8px 8px 0; padding:4px 8px; }
+  .deckOptions { position:absolute; top:calc(100% + 4px); left:0; right:0; z-index:10; display:flex; flex-direction:column; gap:3px; max-height:40vh; overflow:auto; padding:4px; border:1px solid #5a3d8a; border-radius:8px; background:var(--panel); box-shadow:0 6px 16px #0009; }
+  .deckOptions[hidden] { display:none; }
+  .deckOption { width:100%; text-align:left; }
+  .deckOption[aria-selected="true"] { outline:1px solid var(--yellow); }
+  .deckActions { display:flex; gap:6px; }
+  .members { width:100%; max-width:540px; }
   .mrow { background:var(--panel); border-radius:10px; padding:8px; }
   .mrow .mname { font-weight:bold; margin-bottom:6px; }
   .mrow .mname small { color:var(--yellow); font-weight:normal; margin-left:6px; }
-  .slots { display:flex; gap:6px; }
-  .slot { flex:1; min-height:96px; background:var(--panel2); border-radius:8px; padding:6px; font-size:11px; position:relative; cursor:pointer; border:2px solid transparent; display:flex; gap:6px; }
-  .slot img { width:44px; height:58px; object-fit:cover; border-radius:5px; flex:none; background:#0003; }
-  .slot.empty { align-items:center; justify-content:center; color:var(--muted); }
-  .slot.ace { border-color:var(--yellow); }
-  .slot .tag { position:absolute; top:4px; right:5px; font-size:10px; padding:0 5px; border-radius:4px; background:#5a3d8a; }
-  .slot .nm { font-weight:bold; font-size:12px; padding-right:34px; }
+  .deckCard { cursor:pointer; }
+  .deckCard:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+  .deckCard.ace { box-shadow:inset 0 0 0 3px var(--yellow); }
+  .deckAce { position:absolute; top:1px; right:3px; color:var(--yellow); font-size:14px; text-shadow:0 0 4px #000; }
   .picker { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:10; }
   .picker.show { display:flex; }
   .picker .box { background:var(--panel); border-radius:12px; padding:14px; width:min(1100px,96vw); height:88vh; display:flex; flex-direction:column; gap:10px; }
@@ -243,6 +250,19 @@
   <h2>デッキ編成</h2>
   <div class="deckbar">
     <span id="deckInfo"></span>
+    <div class="deckProfiles">
+      <label for="deckNameInput">編成名</label>
+      <div class="deckCombo">
+        <input id="deckNameInput" type="text" maxlength="40" aria-label="編成名" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="deckOptions" aria-expanded="false">
+        <button id="btnDeckOptions" type="button" aria-label="保存済み編成を選択" aria-controls="deckOptions" aria-expanded="false">▼</button>
+        <div id="deckOptions" class="deckOptions" role="listbox" aria-label="保存済み編成" hidden></div>
+      </div>
+      <div class="deckActions">
+        <button id="btnRenameDeck">名前を変更</button>
+        <button id="btnSaveDeck">別編成として保存</button>
+        <button id="btnDeleteDeck" title="選択中の編成を削除">削除</button>
+      </div>
+    </div>
     <button id="btnDefault">おすすめ編成</button>
     <button id="btnClear">全て外す</button>
     <span style="flex:1"></span>
@@ -250,7 +270,7 @@
   </div>
   <div class="muted" style="margin:6px 0">枠をクリックでカード選択。各メンバーの1枚目がメイン（数値100%）、2枚目以降がサイド（10%）、フリー枠は数値0%でスキルのみ。★はエース（最初の手札に必ず入る）。空き枠1つにつきAP回復速度-10%。
     <span class="warn">⚠</span>＝カードの文章に自動解釈できない部分あり（その部分は効果なし）、<span class="est">≈</span>＝数値が書かれておらず推定値で動作。</div>
-  <div class="members" id="members"></div>
+  <div class="members rpGrid" id="members"></div>
   <div class="muted" id="parseReport" style="margin-top:10px"></div>
 </section>
 

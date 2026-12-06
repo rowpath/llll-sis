@@ -192,11 +192,56 @@ function renderSongInfo() {
 
 /* ---------------- デッキ編成 ---------------- */
 const rarityRank = r => { const i = LLLL.RARITY_ORDER.indexOf(r); return i < 0 ? 99 : i; };
-function loadDeck(term) {
-  const d = JSON.parse(localStorage.getItem('hs4_deck_' + term) || 'null');
-  return d && d.members ? d : autoDeck(term);
+let activeDeckId = null;
+const deckProfilesKey = term => 'hs4_decks_' + term;
+const activeDeckKey = term => 'hs4_active_deck_' + term;
+const newDeckId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+const MEMBER_GRID_LAYOUT = {
+  T3: [
+    ['セラス', '桂城泉'],
+    ['百生吟子', '徒町小鈴', '安養寺姫芽'],
+    ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
+  ],
+  T2: [
+    ['百生吟子', '徒町小鈴', '安養寺姫芽'],
+    ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
+    ['乙宗梢', '夕霧綴理', '藤島慈'],
+  ],
+  T1: [
+    ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
+    ['乙宗梢', '夕霧綴理', '藤島慈'],
+  ],
+};
+function deckProfiles(term) {
+  let profiles = JSON.parse(localStorage.getItem(deckProfilesKey(term)) || 'null');
+  if (!Array.isArray(profiles) || !profiles.length) {
+    const legacy = JSON.parse(localStorage.getItem('hs4_deck_' + term) || 'null');
+    profiles = [{ id: newDeckId(), name: '編成 1', deck: legacy?.members ? legacy : autoDeck(term) }];
+    localStorage.setItem(deckProfilesKey(term), JSON.stringify(profiles));
+  }
+  return profiles;
 }
-function saveDeck() { localStorage.setItem('hs4_deck_' + song.term, JSON.stringify(deck)); }
+function loadDeck(term) {
+  const profiles = deckProfiles(term);
+  const savedId = localStorage.getItem(activeDeckKey(term));
+  const profile = profiles.find(p => p.id === savedId) || profiles[0];
+  activeDeckId = profile.id;
+  localStorage.setItem(activeDeckKey(term), activeDeckId);
+  $('deckNameInput').value = profile.name;
+  return profile.deck;
+}
+function saveDeck() {
+  if (!song) return;
+  const profiles = deckProfiles(song.term);
+  let profile = profiles.find(p => p.id === activeDeckId);
+  if (!profile) {
+    profile = profiles[0];
+    activeDeckId = profile.id;
+    localStorage.setItem(activeDeckKey(song.term), activeDeckId);
+  }
+  profile.deck = deck;
+  localStorage.setItem(deckProfilesKey(song.term), JSON.stringify(profiles));
+}
 function emptyDeck(term) {
   const rule = LLLL.DECK_RULE[term];
   return { members: Object.fromEntries(LLLL.TERM_MEMBERS[term].map(m => [m, Array(rule.perMember).fill(null)])), free: Array(rule.free).fill(null), ace: null };
@@ -228,34 +273,117 @@ function autoDeck(term) {
 }
 let deck = song ? loadDeck(song.term) : null;
 
-function slotHtml(id, label) {
-  const d = CARD_DB[id];
-  if (!d) return { cls: 'slot empty', html: '＋ 空き' };
-  return { cls: 'slot' + (deck.ace === id ? ' ace' : ''), html: `${img(d.image)}<div><span class="tag">${label}</span><div class="nm">${deck.ace === id ? '★' : ''}[${d.rarity}] ${esc(d.name)} ${cardMarks(d)}</div>
-    <div><span class="${MOOD_CLS[d.mood]}">${MOOD_JP[d.mood]}</span>／AP${d.cost}</div><div class="muted">${effsText(d.skill.effects)}</div></div>` };
+function setDeckOptionsOpen(open) {
+  $('deckOptions').hidden = !open;
+  $('deckNameInput').setAttribute('aria-expanded', String(open));
+  $('btnDeckOptions').setAttribute('aria-expanded', String(open));
+}
+function selectDeckProfile(id) {
+  if (!song || !id) return;
+  saveDeck();
+  const profile = deckProfiles(song.term).find(p => p.id === id);
+  if (!profile) return;
+  activeDeckId = profile.id;
+  localStorage.setItem(activeDeckKey(song.term), activeDeckId);
+  deck = profile.deck;
+  $('deckNameInput').value = profile.name;
+  setDeckOptionsOpen(false);
+  renderDeck();
+  $('btnDeckOptions').focus();
 }
 function renderDeck() {
   const box = $('members'); box.innerHTML = '';
   if (!song) return;
+  const profiles = deckProfiles(song.term);
+  const options = $('deckOptions'); options.innerHTML = '';
+  for (const profile of profiles) {
+    const option = document.createElement('button');
+    option.type = 'button'; option.className = 'deckOption'; option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(profile.id === activeDeckId));
+    option.textContent = profile.name;
+    option.onclick = () => selectDeckProfile(profile.id);
+    options.appendChild(option);
+  }
+  $('btnDeleteDeck').disabled = profiles.length <= 1;
+  $('btnRenameDeck').disabled = !$('deckNameInput').value.trim();
   let emptySide = 0, filled = 0;
-  const rows = [...Object.entries(deck.members).map(([m, ids]) => ({ m, ids })), ...(deck.free.length ? [{ m: null, ids: deck.free }] : [])];
-  for (const { m, ids } of rows) {
-    const row = document.createElement('div'); row.className = 'mrow';
-    row.innerHTML = `<div class="mname">${m ? esc(m) : 'フリー枠'}${m === song.center ? '<small>センター</small>' : ''}${m && song.singers.includes(m) ? '<small>歌唱</small>' : ''}${!m ? '<small>数値は反映されない</small>' : ''}</div>`;
-    const slots = document.createElement('div'); slots.className = 'slots';
+  const renderMember = (m, ids, rowIndex, columnIndex) => {
+    const row = document.createElement('div'); row.className = 'mrow rpMem';
+    row.style.setProperty('--mc', m ? MEMBER_COLOR[m] || '#888' : '#9a92a8');
+    row.style.gridRow = rowIndex;
+    row.style.gridColumn = columnIndex;
+    row.innerHTML = `<div class="mname nm">${m ? esc(shortName(m)) : 'フリー枠'}${m === song.center ? '<small>センター</small>' : ''}${m && song.singers.includes(m) ? '<small>歌唱</small>' : ''}</div>`;
+    const slots = document.createElement('div'); slots.className = 'slots cards';
     ids.forEach((id, i) => {
       if (CARD_DB[id]) filled++; else if (m) emptySide++;
-      const s = slotHtml(id, m ? (i === 0 ? 'メイン' : 'サイド') : 'フリー');
-      const el = document.createElement('div'); el.className = s.cls; el.innerHTML = s.html;
+      const label = m ? (i === 0 ? 'MAIN' : 'SIDE') : 'FREE';
+      const d = CARD_DB[id];
+      const el = document.createElement('div');
+      el.className = `rpCard deckCard${d ? '' : ' empty'}${deck.ace === id && d ? ' ace' : ''}`;
+      el.setAttribute('role', 'button'); el.tabIndex = 0;
+      el.setAttribute('aria-label', `${m || 'フリー枠'}／${label}${d ? `：${d.name} AP${d.cost}` : '：空き'}`);
+      el.title = d ? `${d.name}（AP${d.cost}）` : `${label}：空き`;
+      el.innerHTML = `${d ? `${img(d.image)}<span class="cost">AP${d.cost}</span>${deck.ace === id ? '<span class="deckAce">★</span>' : ''}` : ''}<span class="lb">${label}</span>`;
       el.onclick = () => openPicker(m, i);
+      el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(m, i); } };
       slots.appendChild(el);
     });
     row.appendChild(slots); box.appendChild(row);
-  }
+  };
+  (MEMBER_GRID_LAYOUT[song.term] || MEMBER_GRID_LAYOUT.T1).forEach((members, rowIndex) => {
+    members.forEach((member, columnIndex) => {
+      if (deck.members[member]) renderMember(member, deck.members[member], rowIndex + 1, columnIndex + 1);
+    });
+  });
+  if (deck.free.length && song.term === 'T3') renderMember(null, deck.free, 1, 3);
   const all = [...Object.values(deck.members).flat(), ...deck.free];
   const aceOk = deck.ace && all.includes(deck.ace);
   $('deckInfo').innerHTML = `${filled}枚　空き${emptySide}（AP回復速度 ${Math.max(5, 100 - emptySide * 10)}%）　エース：${aceOk ? esc(CARD_DB[deck.ace].name) : '<span class="warn">未設定</span>'}`;
   $('btnStart').disabled = filled === 0 || !aceOk;
+}
+function storeDeckAsNew() {
+  if (!song) return;
+  saveDeck();
+  const profiles = deckProfiles(song.term);
+  const currentProfile = profiles.find(p => p.id === activeDeckId);
+  let defaultIndex = profiles.length + 1;
+  while (profiles.some(p => p.name === `編成 ${defaultIndex}`)) defaultIndex++;
+  const enteredName = $('deckNameInput').value.trim();
+  const name = !enteredName || enteredName === currentProfile?.name ? `編成 ${defaultIndex}` : enteredName;
+  const profile = { id: newDeckId(), name, deck: JSON.parse(JSON.stringify(deck)) };
+  profiles.push(profile);
+  localStorage.setItem(deckProfilesKey(song.term), JSON.stringify(profiles));
+  activeDeckId = profile.id;
+  localStorage.setItem(activeDeckKey(song.term), activeDeckId);
+  $('deckNameInput').value = profile.name;
+  deck = profile.deck;
+  renderDeck();
+}
+function renameDeckProfile() {
+  if (!song) return;
+  const input = $('deckNameInput');
+  const name = input.value.trim();
+  if (!name) return;
+  const profiles = deckProfiles(song.term);
+  const profile = profiles.find(p => p.id === activeDeckId);
+  if (!profile) return;
+  profile.name = name;
+  profile.deck = deck;
+  localStorage.setItem(deckProfilesKey(song.term), JSON.stringify(profiles));
+  input.value = profile.name;
+  renderDeck();
+}
+function deleteDeckProfile() {
+  if (!song) return;
+  const profiles = deckProfiles(song.term);
+  if (profiles.length <= 1 || !confirm('選択中の編成を削除しますか？')) return;
+  const remaining = profiles.filter(p => p.id !== activeDeckId);
+  localStorage.setItem(deckProfilesKey(song.term), JSON.stringify(remaining));
+  activeDeckId = remaining[0].id;
+  localStorage.setItem(activeDeckKey(song.term), activeDeckId);
+  deck = remaining[0].deck;
+  $('deckNameInput').value = remaining[0].name;
+  renderDeck();
 }
 const UNPARSED_OF = { skill: d => d.skill.unparsed.length > 0, sa: d => !!d.sa?.unparsed?.length, trait: d => d.traitUnparsed.length > 0 };
 const UNPARSED_JP = { skill: 'スキル', sa: 'SP', trait: '特性' };
@@ -323,8 +451,33 @@ function openPicker(member, idx) {
   $('pickList').querySelector('.pg.cur')?.scrollIntoView({ block: 'center' });
 }
 $('picker').onclick = e => { if (e.target.id === 'picker') { $('picker').classList.remove('show'); renderDeck(); } };
-$('btnDefault').onclick = () => { deck = autoDeck(song.term); saveDeck(); renderDeck(); };
-$('btnClear').onclick = () => { deck = emptyDeck(song.term); saveDeck(); renderDeck(); };
+$('btnDefault').onclick = () => {
+  if (!confirm('おすすめ編成に変更しますか？現在の編成内容は上書きされます。')) return;
+  deck = autoDeck(song.term); saveDeck(); renderDeck();
+};
+$('btnClear').onclick = () => {
+  if (!confirm('現在の編成カードをすべて外しますか？')) return;
+  deck = emptyDeck(song.term); saveDeck(); renderDeck();
+};
+$('btnDeckOptions').onclick = () => setDeckOptionsOpen($('deckOptions').hidden);
+$('deckOptions').onkeydown = e => {
+  if (e.key === 'Escape') { setDeckOptionsOpen(false); $('btnDeckOptions').focus(); }
+};
+document.addEventListener('click', e => {
+  if (!e.target.closest('.deckCombo')) setDeckOptionsOpen(false);
+});
+$('btnSaveDeck').onclick = storeDeckAsNew;
+$('btnRenameDeck').onclick = renameDeckProfile;
+$('deckNameInput').oninput = () => {
+  setDeckOptionsOpen(false);
+  $('btnRenameDeck').disabled = !$('deckNameInput').value.trim();
+};
+$('deckNameInput').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); renameDeckProfile(); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); setDeckOptionsOpen(true); $('deckOptions').querySelector('[aria-selected="true"]')?.focus(); }
+  if (e.key === 'Escape') setDeckOptionsOpen(false);
+};
+$('btnDeleteDeck').onclick = deleteDeckProfile;
 $('btnStart').onclick = startLive;
 
 function renderReport() {
@@ -995,23 +1148,7 @@ function renderReportGrid() {
     const c = g.cards.find(x => !x.token && x.def.id === id);
     return `<div class="rpCard" title="${esc(d.name)}">${img(d.image)}<span class="lb">${label}</span><span class="cost">${d.cost}</span><span class="cnt">${c?.uses ?? 0}回</span></div>`;
   };
-  const resultLayout = {
-    T3: [
-      ['セラス', '桂城泉'],
-      ['百生吟子', '徒町小鈴', '安養寺姫芽'],
-      ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
-    ],
-    T2: [
-      ['百生吟子', '徒町小鈴', '安養寺姫芽'],
-      ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
-      ['乙宗梢', '夕霧綴理', '藤島慈'],
-    ],
-    T1: [
-      ['日野下花帆', '村野さやか', '大沢瑠璃乃'],
-      ['乙宗梢', '夕霧綴理', '藤島慈'],
-    ],
-  };
-  const rows = resultLayout[song.term] || resultLayout.T1;
+  const rows = MEMBER_GRID_LAYOUT[song.term] || MEMBER_GRID_LAYOUT.T1;
   const blocks = [];
   rows.forEach((row, rowIndex) => {
     row.forEach((m, columnIndex) => {
