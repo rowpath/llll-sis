@@ -1038,7 +1038,7 @@ function drawStage(dt) {
     let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * h.sizeScale, alpha = 1, glow = 0;
     if (birth) {
       birth.t += dt;
-      const p = Math.min(1, birth.t / 0.2), ease = 1 - (1 - p) ** 3;
+      const p = Math.min(1, birth.t / 0.3), ease = 1 - (1 - p) ** 3;
       const startY = H + size * 0.6;
       y += (1 - ease) * (startY - y);
       size *= 0.45 + 0.55 * Math.min(1, p * 2) + Math.sin(p * Math.PI) * 0.3;
