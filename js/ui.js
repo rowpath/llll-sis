@@ -958,11 +958,6 @@ function heartPath(x, y, s, target = ctx) {
   target.bezierCurveTo(x + s * 0.234, y - s * 0.92, x + s * 0.6875, y - s * 0.3375, x + s * 0.4125, y - s * 0.0625);
   target.lineTo(x, y + s * 0.35); target.closePath();
 }
-function heartEdgeColor(color) {
-  const rgb = Number.parseInt(color.slice(1), 16);
-  const channel = shift => Math.round(((rgb >> shift) & 255) * 0.65);
-  return `#${[channel(16), channel(8), channel(0)].map(value => value.toString(16).padStart(2, '0')).join('')}`;
-}
 let heartSpriteDpr = 0;
 const heartSprites = new Map();
 function spritesFor(rank) {
@@ -979,14 +974,33 @@ function spritesFor(rank) {
       canvas.width = Math.ceil(lw * dpr); canvas.height = Math.ceil(lh * dpr);
       const target = canvas.getContext('2d'); target.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (kind === 'burst') target.globalCompositeOperation = 'lighter';
-      const edgeColor = heartEdgeColor(rank.color);
       target.globalAlpha = 0.14; target.fillStyle = rank.color;
       target.shadowColor = rank.color; target.shadowBlur = blur * dpr;
       heartPath(ax, ay, baseSize, target); target.fill();
       target.shadowBlur = 0;
       if (kind !== 'glow') {
-        target.globalAlpha = kind === 'burst' ? 0.8 : 0.9;
-        target.lineWidth = 1.5; target.strokeStyle = edgeColor; target.stroke();
+        target.globalAlpha = kind === 'burst' ? 0.85 : 0.8;
+        target.lineWidth = 2; target.strokeStyle = rank.color;
+        target.shadowColor = rank.color; target.shadowBlur = 12 * dpr;
+        target.stroke();
+        target.globalAlpha = kind === 'burst' ? 0.95 : 0.9;
+        target.shadowBlur = 4 * dpr;
+        target.stroke();
+        target.save();
+        heartPath(ax, ay, baseSize, target); target.clip();
+        const innerGradient = target.createRadialGradient(
+          ax, ay - baseSize * 0.25, 0,
+          ax, ay - baseSize * 0.25, baseSize * 0.72
+        );
+        innerGradient.addColorStop(0, 'rgba(255,255,255,0)');
+        innerGradient.addColorStop(0.55, 'rgba(255,255,255,0)');
+        innerGradient.addColorStop(1, 'rgba(255,255,255,0.3)');
+        target.globalAlpha = 1; target.shadowBlur = 0; target.fillStyle = innerGradient;
+        target.fillRect(ax - baseSize, ay - baseSize, baseSize * 2, baseSize * 2);
+        target.restore();
+        target.globalAlpha = kind === 'burst' ? 0.95 : 1;
+        target.lineWidth = 1; target.strokeStyle = 'rgba(255,255,255,0.65)';
+        target.shadowBlur = 0; target.stroke();
       }
       sprites[kind] = { canvas, ax, ay, lw, lh };
     }
