@@ -488,7 +488,7 @@ function renderAll() { renderSongSelect(); renderSongInfo(); renderDeck(); rende
 
 /* ---------------- ライブ ---------------- */
 const HEART_DISPLAY_LIMIT = 30, SKILL_HEART_SPAWN_COUNT = 10;
-let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], heartBirths = new WeakMap(), heartPositions = new WeakMap(), visibleHearts = [], heartFades = [], heartSpawns = [], heartBursts = [], flash = 0, handSig = '';
+let g = null, paused = false, selCard = -1, lastTs = 0, popups = [], heartBirths = new WeakMap(), heartPositions = new WeakMap(), visibleHearts = [], heartFades = [], heartBursts = [], flash = 0, handSig = '';
 let prevAuto = { c: false, s: false, w: false, ...JSON.parse(localStorage.getItem('hs4_auto') || '{}') };
 let waiting = false, waitAfterUse = false, lastPlayable = new Set(), rpEvents = [];
 let bornCards = new Set();
@@ -510,7 +510,7 @@ function startLive() {
   stopLiveLoop();
   saveDeck();
   g = new Live({ song, deck: deckEntries(), cardDb: CARD_DB });
-  heartBirths = new WeakMap(); heartPositions = new WeakMap(); visibleHearts = []; heartFades = []; heartSpawns = []; heartBursts = [];
+  heartBirths = new WeakMap(); heartPositions = new WeakMap(); visibleHearts = []; heartFades = []; heartBursts = [];
   g.autoCollect = prevAuto.c; g.autoSkill = prevAuto.s; g.autoWait = prevAuto.w;
   rpEvents = [];
   paused = true; selCard = -1; popups = []; flash = 0; handSig = ''; waiting = false; waitAfterUse = false; lastPlayable = new Set(); drag = null; bornCards.clear();
@@ -807,8 +807,6 @@ function drainEvents() {
       for (const heart of visibleHearts.splice(0, overflow)) heartFades.push({ heart, t: 0 });
       visibleHearts.push(...incoming);
       heartFades = heartFades.slice(-HEART_DISPLAY_LIMIT);
-      heartSpawns.push({ t: 0, n: e.n, color: g.rank.color });
-      heartSpawns = heartSpawns.slice(-4);
     }
     if (e.type === 'collect') {
       if (e.reason !== 'end') {
@@ -1022,11 +1020,6 @@ function drawStage(dt) {
   ctx.clearRect(0, 0, W, H);
   if (g.fever) { ctx.fillStyle = `rgba(255,95,200,${0.10 + 0.05 * Math.sin(g.time * 6)})`; ctx.fillRect(0, 0, W, H); }
   if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt); }
-  for (const spawn of heartSpawns) {
-    drawHeartSpawn(spawn, W, H);
-    spawn.t += dt;
-  }
-  heartSpawns = heartSpawns.filter(spawn => spawn.t < 0.3);
   visibleHearts = visibleHearts.filter(h => g.time - h.born < CONFIG.heartLife);
   for (const fade of heartFades) {
     const progress = Math.min(1, fade.t / 0.2), h = fade.heart;
@@ -1045,12 +1038,11 @@ function drawStage(dt) {
     let size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(r) * h.sizeScale, alpha = 1, glow = 0;
     if (birth) {
       birth.t += dt;
-      const p = Math.min(1, birth.t / 0.3), ease = 1 - (1 - p) ** 3;
-      const angle = h.ph, cx = W * (0.5 + Math.cos(angle) * 0.035), cy = H * (0.88 + Math.sin(angle) * 0.035);
-      x = cx + (h.x * W - cx) * ease;
-      y = cy + (h.y * H - cy) * ease;
+      const p = Math.min(1, birth.t / 0.2), ease = 1 - (1 - p) ** 3;
+      const startY = H + size * 0.6;
+      y += (1 - ease) * (startY - y);
       size *= 0.45 + 0.55 * Math.min(1, p * 2) + Math.sin(p * Math.PI) * 0.3;
-      alpha *= Math.min(1, p * 4);
+      alpha *= Math.min(1, p * 3);
       glow = 1 - p;
       if (p === 1) heartBirths.delete(h);
     }
@@ -1095,19 +1087,6 @@ function drawHeartBurst(burst, W, H) {
     const size = (9 + (Math.sin(h.ph) + 1) * 2) * heartSizeScale(burst.rank) * h.sizeScale * (1 - progress * 0.4);
     drawHeartSprite(sprites, 'burst', x, y, size);
   }
-  ctx.restore();
-}
-function drawHeartSpawn(spawn, W, H) {
-  const progress = Math.min(1, spawn.t / 0.3);
-  const radius = 8 + progress * Math.min(W, H) * (0.22 + Math.min(0.18, Math.log10(spawn.n + 1) * 0.08));
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.beginPath(); ctx.arc(W / 2, H * 0.88, radius, 0, Math.PI * 2);
-  const alpha = (1 - progress) * 0.45, width = 2 + (1 - progress) * 3;
-  ctx.strokeStyle = spawn.color;
-  ctx.globalAlpha = alpha * 0.12; ctx.lineWidth = width + 24; ctx.stroke();
-  ctx.globalAlpha = alpha * 0.3; ctx.lineWidth = width + 10; ctx.stroke();
-  ctx.globalAlpha = alpha; ctx.strokeStyle = '#fff'; ctx.lineWidth = width; ctx.stroke();
   ctx.restore();
 }
 /* ライブアナライザ（ムード・セクション・現在位置） */
